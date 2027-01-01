@@ -4,10 +4,14 @@ import {
   ARCHETYPES,
   COLORS,
   ENEMY_DEFS,
+  HARD_PACT_BY_ID,
   PERK_BY_ID,
   STATIONS,
+  TRAIN_CAR_EVENT_BY_ID,
   evaluateAchievements,
+  getActiveStation,
   getComboRank,
+  getDifficultyMeta,
   clamp,
 } from './defs.js';
 
@@ -19,6 +23,7 @@ export function getUiHitboxes(state) {
       { id: 'start_blitz', x: 562, y: 186, w: 316, h: 152 },
       { id: 'start_sandbox', x: 590, y: 394, w: 284, h: 126 },
       { id: 'start_tutorial', x: 566, y: 74, w: 306, h: 82 },
+      { id: 'open_difficulty', x: 46, y: 486, w: 326, h: 64 },
     ];
   }
   if (state.screen === 'tutorial_done') {
@@ -38,6 +43,7 @@ export function getUiHitboxes(state) {
     for (let i = 0; i < state.draftChoices.length; i++) {
       cards.push({ id: `pick_${i}`, index: i, x: startX + i * (cardW + gap), y: 196, w: cardW, h: cardH });
     }
+    cards.push({ id: 'draft_reroll', x: T.WORLD_W * 0.5 - 126, y: 520, w: 252, h: 34 });
     return cards;
   }
   if (state.screen === 'result') {
@@ -67,6 +73,7 @@ const CUTIN_ART_URLS = Object.freeze({
   umbrella: './assets/cutins/cutin-umbrella.svg',
   chief: './assets/cutins/cutin-chief.svg',
   giant: './assets/cutins/cutin-giant.svg',
+  champagne: './assets/cutins/cutin-champagne.svg',
 });
 const CUTIN_IMAGES = {};
 
@@ -567,12 +574,16 @@ export function renderFrame(
     drawFloorDecals(ctx, vfx.decals);
   } else {
     drawPlatformFloor(ctx, state);
+    drawStationLandmarks(ctx, state);
+    drawEscalators(ctx, state);
     drawTrainDoorZone(ctx, state, vfx);
     drawBossHazardZone(ctx, state);
     drawHazardLanes(ctx, state);
     drawFloorZones(ctx, state.floorZones);
     drawFloorDecals(ctx, vfx.decals);
     drawHardWalls(ctx, vfx.borderCracks);
+    drawLeftExpressTrain(ctx, state);
+    drawTrackSwitch(ctx, state);
     drawStationAtmosphere(ctx, state, false);
   }
 
@@ -601,38 +612,66 @@ export function renderFrame(
   for (let i = 0; i < state.glassGates.length; i++) {
     drawList.push({ y: state.glassGates[i].y, kind: 'glass', ref: state.glassGates[i] });
   }
+  if (state.extinguishers) {
+    for (let i = 0; i < state.extinguishers.length; i++) {
+      if (state.extinguishers[i].alive) {
+        drawList.push({ y: state.extinguishers[i].y, kind: 'extinguisher', ref: state.extinguishers[i] });
+      }
+    }
+  }
   for (let i = 0; i < state.enemies.length; i++) {
     drawList.push({ y: state.enemies[i].y, kind: 'enemy', ref: state.enemies[i] });
   }
   drawList.push({ y: state.player.y, kind: 'player', ref: state.player });
   drawList.sort((a, b) => a.y - b.y);
 
-  for (let i = 0; i < drawList.length; i++) {
-    const item = drawList[i];
-    if (item.kind === 'pole') {
-      drawTrainGrabPole(ctx, item.ref, state);
-    } else if (item.kind === 'crate') {
-      drawBeerCrate(
-        ctx,
-        item.ref,
-        state.time,
-        state.grabPreviewKind === 'crate' && state.grabPreviewId === item.ref.id
-      );
-    } else if (item.kind === 'vending') {
-      drawVendingMachine(ctx, item.ref, state.time);
-    } else if (item.kind === 'glass') {
-      drawGlassGate(ctx, item.ref);
-    } else if (item.kind === 'enemy') {
-      drawEnemy(
-        ctx,
-        item.ref,
-        state.time,
-        state.grabPreviewKind === 'enemy' && state.grabPreviewId === item.ref.id,
-        vfx
-      );
-    } else {
-      drawPlayer(ctx, item.ref, state.time, state, vfx);
+  const nightMode = isNightBranch(state);
+  renderNightNegative = nightMode;
+  try {
+    for (let i = 0; i < drawList.length; i++) {
+      const item = drawList[i];
+      if (nightMode && (item.kind === 'crate' || item.kind === 'vending' || item.kind === 'glass' || item.kind === 'extinguisher')) {
+        const ref = item.ref;
+        const rx = item.kind === 'glass' ? ref.hw + 6 : (ref.r || 20) + 5;
+        const ry = item.kind === 'glass' ? ref.hh * 0.5 : (ref.r || 20) * 0.44;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(250, 248, 242, 0.55)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(ref.x, ref.y + 3, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (item.kind === 'pole') {
+        drawTrainGrabPole(ctx, item.ref, state);
+      } else if (item.kind === 'crate') {
+        drawBeerCrate(
+          ctx,
+          item.ref,
+          state.time,
+          state.grabPreviewKind === 'crate' && state.grabPreviewId === item.ref.id
+        );
+      } else if (item.kind === 'vending') {
+        drawVendingMachine(ctx, item.ref, state.time);
+      } else if (item.kind === 'glass') {
+        drawGlassGate(ctx, item.ref);
+      } else if (item.kind === 'extinguisher') {
+        drawExtinguisher(ctx, item.ref, state.time);
+      } else if (item.kind === 'enemy') {
+        drawEnemy(
+          ctx,
+          item.ref,
+          state.time,
+          state.grabPreviewKind === 'enemy' && state.grabPreviewId === item.ref.id,
+          vfx,
+          nightMode
+        );
+      } else {
+        drawPlayer(ctx, item.ref, state.time, state, vfx);
+      }
     }
+  } finally {
+    renderNightNegative = false;
   }
 
   // Tumbling Slow-Mo Boss KO Ghost flying across platform during Finisher!
@@ -652,7 +691,7 @@ export function renderFrame(
         z: g.z,
         vx: g.vx,
         vy: g.vy,
-        r: g.isMidBoss ? 28 : 42,
+        r: g.isChampagneBoss ? 34 : g.isMidBoss ? 28 : 42,
         facingX: g.vx >= 0 ? -1 : 1,
         facingY: 0,
         squashX: 1.15,
@@ -673,6 +712,7 @@ export function renderFrame(
         isBoss: true,
         isMidBoss: g.isMidBoss,
         isUmbrellaBoss: g.isUmbrellaBoss,
+        isChampagneBoss: Boolean(g.isChampagneBoss),
         umbrellaGuardActive: false,
         isAmbient: true,
       },
@@ -770,6 +810,37 @@ export function renderFrame(
     ctx.restore();
   }
 
+  // Stylish Cyan Bullet-Time Manga Speed-Frame Border during 《擦身极意》 Just-Dodge!
+  if (state.player && (state.player.justDodgeSlowTimer || 0) > 0 && state.screen === 'playing') {
+    const jt = clamp(state.player.justDodgeSlowTimer / T.JUST_DODGE_SLOW_SEC, 0, 1);
+    ctx.save();
+    ctx.strokeStyle = `rgba(0, 209, 255, ${(0.45 + jt * 0.45).toFixed(3)})`;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, T.TOP_HUD_H + 5, T.WORLD_W - 10, T.WORLD_H - T.TOP_HUD_H - 10);
+    ctx.fillStyle = `rgba(0, 209, 255, ${(jt * 0.1).toFixed(3)})`;
+    ctx.fillRect(0, T.TOP_HUD_H, T.WORLD_W, T.WORLD_H - T.TOP_HUD_H);
+    ctx.restore();
+  }
+
+  // Brief stylish manga camera-flash blind overlay when hit by Flash Streamer!
+  if (state.player && (state.player.blindTimer || 0) > 0 && state.screen === 'playing') {
+    const ba = clamp(state.player.blindTimer / T.FLASH_BLIND_SEC, 0, 1);
+    const mult = contrastMode === 'night' ? 0.25 : contrastMode === 'soft' ? 0.4 : 0.58;
+    ctx.save();
+    ctx.fillStyle = `rgba(255, 250, 224, ${(ba * mult).toFixed(3)})`;
+    ctx.fillRect(0, T.TOP_HUD_H, T.WORLD_W, T.WORLD_H - T.TOP_HUD_H);
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(T.WORLD_W * 0.5 - 110, T.TOP_HUD_H + 54, 220, 28);
+    ctx.strokeStyle = COLORS.yellow;
+    ctx.lineWidth = 2.4;
+    ctx.strokeRect(T.WORLD_W * 0.5 - 110, T.TOP_HUD_H + 54, 220, 28);
+    ctx.fillStyle = COLORS.yellow;
+    ctx.font = '900 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('📸 闪光目眩! 移速降低', T.WORLD_W * 0.5, T.TOP_HUD_H + 73);
+    ctx.restore();
+  }
+
   drawHud(ctx, state, audioMuted, debugEnabled, bgmMuted, vfx);
   drawBossHud(ctx, state);
 
@@ -799,25 +870,929 @@ export function renderFrame(
   }
 }
 
+let renderNightNegative = false;
+
+function isDarkHexColor(col) {
+  if (typeof col !== 'string' || col[0] !== '#' || col.length !== 7) return false;
+  const r = parseInt(col.slice(1, 3), 16);
+  const g = parseInt(col.slice(3, 5), 16);
+  const b = parseInt(col.slice(5, 7), 16);
+  // Relative luminance < 95 => dark/muted suit/hair/trousers that should film-negative invert cleanly!
+  return 0.299 * r + 0.587 * g + 0.114 * b < 95;
+}
+
+function isNightBranch(state) {
+  return Boolean(
+    state &&
+      state.mode === 'mainline' &&
+      state.route === 'shinjuku' &&
+      (state.stationIndex || 0) >= 4
+  );
+}
+
 function drawPlatformFloor(ctx, state) {
   ctx.drawImage(ensurePlatformCache(), 0, 0);
 
-  const y0 = T.TOP_HUD_H + 22;
+  const stIdx = clamp(state.stationIndex || 0, 0, 5);
+  const nightMode = isNightBranch(state);
+  const x0 = T.WALL_PAD;
+  const y0 = T.TOP_HUD_H + 44;
+  const w = T.DOOR_ZONE_X - x0;
   const h = T.WORLD_H - T.WALL_PAD - y0;
+  const t = state.time || 0;
+
+  // DESIGN A+C:
+  // - Mainline ST-01..ST-06: Strict High-Value Bright Manga Paper (80-88% L) with distinct architectural tile paving!
+  // - Shinjuku Branch ST-05B/ST-06B: Inverted Sin-City Midnight Noir Manga (clean monochrome dark ground + white linework, ZERO semantic red/gold floor clutter!)
+  if (state.mode === 'mainline') {
+    ctx.save();
+    if (stIdx === 1) {
+      // ST-02 茅崎暴雨: Cool storm-blue wet paper wash + crisp rainwater specular sheen
+      ctx.fillStyle = 'rgba(20, 62, 108, 0.14)';
+      ctx.fillRect(x0, y0, w, h);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath();
+        ctx.moveTo(x0 + 60 + i * 190, y0);
+        ctx.lineTo(x0 + 130 + i * 190, y0);
+        ctx.lineTo(x0 + 25 + i * 190, y0 + h);
+        ctx.lineTo(x0 - 45 + i * 190, y0 + h);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (stIdx === 2) {
+      // ST-03 藤泽换乘: Coastal Enoden bright jade-cream deck trim + subtle horizontal wooden plank seams
+      ctx.fillStyle = 'rgba(28, 124, 84, 0.08)';
+      ctx.fillRect(x0, y0, w, h);
+      ctx.strokeStyle = 'rgba(28, 124, 84, 0.16)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let py = y0 + 28; py < y0 + h; py += 28) {
+        ctx.moveTo(x0, py);
+        ctx.lineTo(x0 + w - 34, py);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#1C7C54';
+      ctx.fillRect(x0, y0, w - 34, 7);
+      ctx.fillRect(x0, y0 + h - 7, w - 34, 7);
+      ctx.fillStyle = 'rgba(28, 124, 84, 0.18)';
+      ctx.font = '900 40px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('江ノ電 乗換 // FUJISAWA', x0 + w * 0.48, y0 + h * 0.53);
+    } else if (stIdx === 3) {
+      // ST-04 横滨居酒屋: Warm vintage ivory-paper wash + classic Yokohama brick-joint masonry band (stays high-value!)
+      ctx.fillStyle = 'rgba(180, 110, 48, 0.08)';
+      ctx.fillRect(x0, y0, w, h);
+      ctx.strokeStyle = 'rgba(143, 49, 40, 0.22)';
+      ctx.lineWidth = 1.5;
+      const bandY = y0 + h * 0.5 - 38;
+      ctx.strokeRect(x0 + 8, bandY, w - 48, 76);
+      ctx.beginPath();
+      ctx.moveTo(x0 + 8, bandY + 38);
+      ctx.lineTo(x0 + w - 40, bandY + 38);
+      for (let bx = x0 + 38; bx < x0 + w - 48; bx += 44) {
+        ctx.moveTo(bx, bandY);
+        ctx.lineTo(bx, bandY + 38);
+        ctx.moveTo(bx + 22, bandY + 38);
+        ctx.lineTo(bx + 22, bandY + 76);
+      }
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(143, 49, 40, 0.17)';
+      ctx.font = '900 36px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('YOKOHAMA // 横浜分岐枢纽', x0 + w * 0.48, y0 + h * 0.5 + 12);
+    } else if (stIdx === 4 && nightMode) {
+      // ST-05B 涩谷十字换乘 (FULL-ARENA SHIBUYA SCRAMBLE CROSSING — 4 edge crosswalks + full screen corner-to-corner "X"!):
+      ctx.fillStyle = '#141721';
+      ctx.fillRect(x0, y0, w, h);
+
+      const cx = x0 + w * 0.49;
+      const cy = y0 + h * 0.5;
+      const padX = 56;
+      const padY = 46;
+      const leftEdge = x0 + padX;
+      const rightEdge = x0 + w - padX;
+      const topEdge = y0 + padY;
+      const botEdge = y0 + h - padY;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0, y0, w, h);
+      ctx.clip();
+
+      // 1. 4 Corner Sidewalk Aprons tucked tightly into the 4 outer corners of the arena!
+      const cw = 82;
+      const ch = 64;
+      const corners = [
+        [x0, y0, cw, ch],
+        [x0 + w - cw, y0, cw, ch],
+        [x0, y0 + h - ch, cw, ch],
+        [x0 + w - cw, y0 + h - ch, cw, ch],
+      ];
+      for (let i = 0; i < corners.length; i++) {
+        const [rx, ry, rw, rh] = corners[i];
+        ctx.fillStyle = '#202636';
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeStyle = 'rgba(250, 248, 242, 0.36)';
+        ctx.lineWidth = 2.6;
+        ctx.strokeRect(rx, ry, rw, rh);
+      }
+
+      // 2. 4 Full-Span Perimeter Zebra Crosswalks framing all 4 edges of the entire arena!
+      ctx.fillStyle = 'rgba(250, 248, 242, 0.28)';
+      // North & South full-width crosswalk bars
+      for (let bx = x0 + cw + 14; bx <= x0 + w - cw - 26; bx += 30) {
+        ctx.fillRect(bx, y0 + 10, 16, padY - 12);
+        ctx.fillRect(bx, botEdge + 2, 16, padY - 12);
+      }
+      // West & East full-height crosswalk bars
+      for (let by = y0 + ch + 12; by <= y0 + h - ch - 24; by += 28) {
+        ctx.fillRect(x0 + 12, by, padX - 14, 15);
+        ctx.fillRect(rightEdge + 2, by, padX - 14, 15);
+      }
+      // Crisp white intersection perimeter frame lines
+      ctx.strokeStyle = 'rgba(250, 248, 242, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(leftEdge, topEdge, rightEdge - leftEdge, botEdge - topEdge);
+
+      // 3. FULL-SCREEN CORNER-TO-CORNER SHIBUYA SCRAMBLE GIANT DIAGONAL "X" CROSSWALKS!!
+      const diagLen = Math.hypot(w, h) * 0.52;
+      const diagAng = Math.atan2(h, w);
+      const drawDiagWalk = (ang) => {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(ang);
+        ctx.strokeStyle = 'rgba(250, 248, 242, 0.22)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(-diagLen, -28);
+        ctx.lineTo(diagLen, -28);
+        ctx.moveTo(-diagLen, 28);
+        ctx.lineTo(diagLen, 28);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(250, 248, 242, 0.30)';
+        for (let sx = -diagLen + 12; sx <= diagLen - 20; sx += 30) {
+          ctx.fillRect(sx, -21, 16, 42);
+        }
+        ctx.restore();
+      };
+      drawDiagWalk(diagAng);
+      drawDiagWalk(-diagAng);
+
+      // Clean center street stencil
+      ctx.fillStyle = 'rgba(250, 248, 242, 0.16)';
+      ctx.font = '900 18px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('SHIBUYA SCRAMBLE // 05B', cx, topEdge + 24);
+      ctx.restore();
+    } else if (stIdx === 4) {
+      // ST-05 品川新干线: Bright silver-white Shinkansen seamless concourse + crisp twin N700S cobalt stripes!
+      ctx.fillStyle = 'rgba(242, 249, 255, 0.52)';
+      ctx.fillRect(x0, y0, w, h);
+      ctx.fillStyle = 'rgba(0, 145, 224, 0.24)';
+      ctx.fillRect(x0, y0 + 24, w - 34, 10);
+      ctx.fillRect(x0, y0 + 38, w - 34, 4);
+      ctx.fillRect(x0, y0 + h - 34, w - 34, 10);
+      ctx.fillStyle = 'rgba(0, 115, 200, 0.18)';
+      ctx.font = '900 38px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('SHINKANSEN // 14番線 NOZOMI', x0 + w * 0.48, y0 + h * 0.53);
+    } else if (stIdx === 5 && nightMode) {
+      // ST-06B 新宿歌舞伎町终电 (SIN CITY INVERTED NOIR STAGE): Deep Obsidian Ink + Crisp White Art-Deco Diamonds + Silver Stage Spotlights!
+      ctx.fillStyle = '#0D0B14';
+      ctx.fillRect(x0, y0, w, h);
+
+      // Crisp Art-Deco diagonal diamond floor geometry in pure monochrome silver-white
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0, y0, w, h);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(250, 248, 242, 0.085)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let d = -h; d < w + h; d += 72) {
+        ctx.moveTo(x0 + d, y0);
+        ctx.lineTo(x0 + d + h, y0 + h);
+        ctx.moveTo(x0 + d + h, y0);
+        ctx.lineTo(x0 + d, y0 + h);
+      }
+      ctx.stroke();
+
+      // Monochrome Noir VIP Runway (pure white double ink-lines & diamond studs — ZERO red/gold floor noise so telegraphs pop 200%!)
+      const carpY = y0 + h * 0.5 - 78;
+      const carpH = 156;
+      ctx.fillStyle = 'rgba(250, 248, 242, 0.05)';
+      ctx.fillRect(x0 + 18, carpY, w - 58, carpH);
+      ctx.strokeStyle = 'rgba(250, 248, 242, 0.46)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(x0 + 18, carpY);
+      ctx.lineTo(x0 + w - 40, carpY);
+      ctx.moveTo(x0 + 18, carpY + carpH);
+      ctx.lineTo(x0 + w - 40, carpY + carpH);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(250, 248, 242, 0.22)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x0 + 18, carpY + 9);
+      ctx.lineTo(x0 + w - 40, carpY + 9);
+      ctx.moveTo(x0 + 18, carpY + carpH - 9);
+      ctx.lineTo(x0 + w - 40, carpY + carpH - 9);
+      ctx.stroke();
+      // Crisp white Art-Deco diamond studs along runway
+      ctx.fillStyle = 'rgba(250, 248, 242, 0.34)';
+      for (let dx = x0 + 48; dx < x0 + w - 54; dx += 52) {
+        ctx.beginPath();
+        ctx.moveTo(dx, carpY + 15);
+        ctx.lineTo(dx + 5, carpY + 20);
+        ctx.lineTo(dx, carpY + 25);
+        ctx.lineTo(dx - 5, carpY + 20);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(dx, carpY + carpH - 25);
+        ctx.lineTo(dx + 5, carpY + carpH - 20);
+        ctx.lineTo(dx, carpY + carpH - 15);
+        ctx.lineTo(dx - 5, carpY + carpH - 20);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Cool pure-white stage chase spotlight cones (noir theatrical contrast, never clashes with Magenta/Yellow signals!)
+      const swayA = Math.sin(t * 1.05) * 140;
+      const swayB = Math.cos(t * 0.85) * 150;
+      ctx.fillStyle = 'rgba(250, 248, 242, 0.065)';
+      ctx.beginPath();
+      ctx.moveTo(x0 + 170, y0);
+      ctx.lineTo(x0 + 100 + swayA, y0 + h);
+      ctx.lineTo(x0 + 260 + swayA, y0 + h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(x0 + w - 190, y0);
+      ctx.lineTo(x0 + w - 260 + swayB, y0 + h);
+      ctx.lineTo(x0 + w - 100 + swayB, y0 + h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      ctx.fillStyle = 'rgba(250, 248, 242, 0.20)';
+      ctx.font = '900 38px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('歌舞伎町 // KABUKICHO 23:59', x0 + w * 0.48, y0 + h * 0.5 + 14);
+    } else if (stIdx === 5) {
+      // ST-06 东京丸之内终电: Bright ivory marble diagonal inlay grid + Marunouchi red-brick double border!
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0, y0, w, h);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(9, 10, 13, 0.09)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let d = -h; d < w + h; d += 84) {
+        ctx.moveTo(x0 + d, y0);
+        ctx.lineTo(x0 + d + h, y0 + h);
+        ctx.moveTo(x0 + d + h, y0);
+        ctx.lineTo(x0 + d, y0 + h);
+      }
+      ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(143, 49, 40, 0.48)';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(x0 + 14, y0 + 14, w - 62, h - 28);
+      ctx.strokeStyle = 'rgba(9, 10, 13, 0.32)';
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(x0 + 22, y0 + 22, w - 78, h - 44);
+      ctx.fillStyle = 'rgba(143, 49, 40, 0.16)';
+      ctx.font = '900 40px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('TOKYO TERMINAL // 东京终电', x0 + w * 0.48, y0 + h * 0.53);
+    }
+    ctx.restore();
+  }
+
+  const chevronY0 = T.TOP_HUD_H + 22;
+  const chevronH = T.WORLD_H - T.WALL_PAD - chevronY0;
   const stripX = T.DOOR_ZONE_X - 30;
 
-  // Crisp black ink chevrons beckoning toward the train doors
+  // Crisp beckoning chevrons toward the right train doors
   const hasReadyTarget =
     state.trainSwapTimer <= 0 &&
     (state.player.action === 'grab_hold' || state.enemies.some((e) => e.alive && e.stunTimer > 0));
   const pulseOffset = (state.time * (hasReadyTarget ? 48 : 16)) % 22;
   ctx.save();
-  ctx.fillStyle = hasReadyTarget ? COLORS.magenta : 'rgba(12, 14, 18, 0.24)';
+  ctx.fillStyle = hasReadyTarget
+    ? COLORS.magenta
+    : nightMode
+    ? 'rgba(250, 248, 242, 0.44)'
+    : 'rgba(12, 14, 18, 0.24)';
   ctx.font = '900 16px sans-serif';
   ctx.textAlign = 'center';
   for (let i = 0; i < 3; i++) {
-    const cy = y0 + (h / 3) * (i + 0.5);
+    const cy = chevronY0 + (chevronH / 3) * (i + 0.5);
     ctx.fillText('▶ ▶', stripX - 38 + pulseOffset * 0.45, cy + 6);
+  }
+  ctx.restore();
+}
+
+// 6-STATION DISTINCT PLATFORM LANDMARKS & DYNAMIC JR SIGNBOARDS (平冢 / 茅崎 / 藤泽 / 横滨 / 品川 / 东京丸之内红砖终电!)
+function drawStationLandmarks(ctx, state) {
+  if (!state || state.mode === 'tutorial') return;
+  const stIdx = clamp(state.stationIndex || 0, 0, 5);
+  const x0 = T.WALL_PAD;
+  const y0 = T.TOP_HUD_H;
+  const wallH = 44;
+  const w = T.DOOR_ZONE_X - x0;
+  const t = state.time || 0;
+
+  ctx.save();
+
+  // 1. Station-specific floor / wall architectural landmarks
+  if (stIdx === 0) {
+    // ST-01 平冢: Shonan coastal cyan wave-stripe along top station baseboard
+    ctx.fillStyle = '#009E60';
+    ctx.fillRect(x0, y0 + wallH - 9, w - 32, 3.5);
+    ctx.fillStyle = '#FF7A00';
+    ctx.fillRect(x0, y0 + wallH - 5.5, w - 32, 2.5);
+  } else if (stIdx === 1) {
+    // ST-02 茅崎暴雨: Glistening manga rainwater reflection puddles on platform concrete!
+    const puddles = [
+      { x: x0 + 215, y: y0 + 185, rx: 56, ry: 22 },
+      { x: x0 + 485, y: y0 + 365, rx: 68, ry: 25 },
+      { x: x0 + 280, y: y0 + 485, rx: 48, ry: 18 },
+    ];
+    for (let i = 0; i < puddles.length; i++) {
+      const pd = puddles[i];
+      ctx.fillStyle = 'rgba(0, 175, 235, 0.14)';
+      ctx.strokeStyle = 'rgba(9, 10, 13, 0.34)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(pd.x, pd.y, pd.rx, pd.ry, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Raindrop ripple ring
+      const rip = ((t * 1.4 + i * 0.37) % 1);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(1 - rip) * 0.65})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(pd.x + (i - 1) * 14, pd.y, 4 + rip * 22, 2 + rip * 9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (stIdx === 2) {
+    // ST-03 藤泽: Iconic retro Enoden Green & Cream transfer ribbon + 江ノ電 signboard!
+    ctx.fillStyle = '#1C7C54';
+    ctx.fillRect(x0, y0 + wallH - 10, w - 32, 6);
+    ctx.fillStyle = '#F7E8A4';
+    ctx.fillRect(x0, y0 + wallH - 4, w - 32, 3);
+    // Retro Enoden transfer plaque replacing right wall poster
+    const ex = x0 + 610;
+    ctx.fillStyle = '#1C7C54';
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 2.6;
+    ctx.fillRect(ex, y0 + 6, 94, 32);
+    ctx.strokeRect(ex, y0 + 6, 94, 32);
+    ctx.fillStyle = '#F7E8A4';
+    ctx.fillRect(ex + 3, y0 + 22, 88, 13);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '900 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('江ノ電 乗換', ex + 47, y0 + 18);
+    ctx.fillStyle = '#090A0D';
+    ctx.font = '900 9px sans-serif';
+    ctx.fillText('鎌倉 · 江之岛 ▶', ex + 47, y0 + 32);
+  } else if (stIdx === 3) {
+    // ST-04 横滨居酒屋: Festive crimson/gold swaying Izakaya paper lanterns strung across top eaves!
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(x0 + 10, y0 + 6);
+    ctx.quadraticCurveTo(x0 + w * 0.45, y0 + 16, x0 + w - 42, y0 + 6);
+    ctx.stroke();
+
+    const lanternXs = [x0 + 68, x0 + 128, x0 + 388, x0 + 448, x0 + 508, x0 + 634, x0 + 690];
+    const chars = ['酒', '呑', '焼', '酔', '終', '呑', '酒'];
+    for (let i = 0; i < lanternXs.length; i++) {
+      const lx = lanternXs[i];
+      const sway = Math.sin(t * 3.1 + i * 1.1) * 0.08;
+      ctx.save();
+      ctx.translate(lx, y0 + 9);
+      ctx.rotate(sway);
+      // Warm glow halo (flat graphic circle, no shadowBlur!)
+      ctx.fillStyle = 'rgba(255, 68, 92, 0.22)';
+      ctx.beginPath();
+      ctx.arc(0, 15, 19, 0, Math.PI * 2);
+      ctx.fill();
+      // Paper lantern body
+      ctx.fillStyle = i % 2 === 0 ? '#E63946' : '#FFD21E';
+      ctx.strokeStyle = '#090A0D';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 15, 10, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Top & bottom black rims
+      ctx.fillStyle = '#090A0D';
+      ctx.fillRect(-6, 1, 12, 3.5);
+      ctx.fillRect(-6, 26, 12, 3.5);
+      ctx.fillStyle = i % 2 === 0 ? '#FAF8F2' : '#090A0D';
+      ctx.font = '900 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(chars[i], 0, 19);
+      ctx.restore();
+    }
+  } else if (stIdx === 4 && state.route === 'shinjuku') {
+    // ST-05B 涩谷十字换乘: Dark top eaves + bold 109 / SHIBUYA neon billboard (floor crosswalk rendered cleanly in drawPlatformFloor!)
+    ctx.fillStyle = '#0D1018';
+    ctx.fillRect(x0, y0 + 4, w - 34, wallH - 8);
+    // Neon magenta-cyan Shibuya 109 top wall marquee
+    const sx = x0 + 372;
+    ctx.fillStyle = '#120C1C';
+    ctx.strokeStyle = COLORS.magenta;
+    ctx.lineWidth = 2.6;
+    ctx.fillRect(sx, y0 + 6, 174, 31);
+    ctx.strokeRect(sx, y0 + 6, 174, 31);
+    ctx.fillStyle = COLORS.yellow;
+    ctx.fillRect(sx + 4, y0 + 9, 44, 25);
+    ctx.fillStyle = '#090A0D';
+    ctx.font = '900 15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('109', sx + 26, y0 + 27);
+    ctx.fillStyle = COLORS.cyan;
+    ctx.font = '900 10px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('SHIBUYA SCRAMBLE', sx + 54, y0 + 19);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '900 9.5px sans-serif';
+    ctx.fillText('山手线 · 扶梯双门换乘 ▶', sx + 54, y0 + 32);
+  } else if (stIdx === 4) {
+    // ST-05 品川新干线: Sleek Shinkansen N700S cyan-white high-speed ribbon + departure board!
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(x0, y0 + wallH - 11, w - 32, 8);
+    ctx.fillStyle = '#0099E5';
+    ctx.fillRect(x0, y0 + wallH - 9, w - 32, 2.5);
+    ctx.fillRect(x0, y0 + wallH - 5, w - 32, 1.8);
+    // Shinkansen sleek LED banner
+    const sx = x0 + 374;
+    ctx.fillStyle = '#0B1324';
+    ctx.strokeStyle = '#00D1FF';
+    ctx.lineWidth = 2.2;
+    ctx.fillRect(sx, y0 + 7, 166, 29);
+    ctx.strokeRect(sx, y0 + 7, 166, 29);
+    ctx.fillStyle = '#00D1FF';
+    ctx.font = '900 10px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('SHINKANSEN · 14番線', sx + 8, y0 + 19);
+    ctx.fillStyle = COLORS.yellow;
+    ctx.font = '900 9.5px sans-serif';
+    ctx.fillText('のぞみ 最终 · 强风注意 ▶', sx + 8, y0 + 31);
+  } else if (stIdx === 5 && state.route === 'shinjuku') {
+    // ST-06B 新宿歌舞伎町终电: Iconic blazing crimson-gold KABUKICHO ICHIBANGAI NEON ARCH + midnight disco beams!
+    ctx.fillStyle = '#140B16';
+    ctx.fillRect(x0, y0 + 4, w - 34, wallH - 8);
+    // Glowing neon crimson & gold vertical strip signs along back wall
+    const neonCols = [COLORS.magenta, COLORS.yellow, COLORS.cyan, COLORS.magenta, COLORS.yellow];
+    for (let i = 0; i < 5; i++) {
+      const nx = x0 + 48 + i * 155;
+      ctx.fillStyle = '#090A0D';
+      ctx.strokeStyle = neonCols[i];
+      ctx.lineWidth = 2.2;
+      ctx.fillRect(nx, y0 + 7, 46, 30);
+      ctx.strokeRect(nx, y0 + 7, 46, 30);
+      ctx.fillStyle = neonCols[i];
+      ctx.font = '900 9.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(['不夜', '香槟', '一番', '终电', 'VIP'][i], nx + 23, y0 + 26);
+    }
+    // Centerpiece blazing red-gold "歌舞伎町 一番街" Neon Arch Sign!
+    const kx = x0 + 370;
+    const pulse = Math.floor(t * 6) % 2 === 0;
+    ctx.fillStyle = COLORS.magenta;
+    ctx.strokeStyle = COLORS.yellow;
+    ctx.lineWidth = 3;
+    ctx.fillRect(kx, y0 + 5, 198, 33);
+    ctx.strokeRect(kx, y0 + 5, 198, 33);
+    ctx.fillStyle = pulse ? COLORS.yellow : '#FFFFFF';
+    ctx.font = '900 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('歌舞伎町 一番街', kx + 99, y0 + 27);
+  } else if (stIdx === 5) {
+    // ST-06 东京终电: Iconic Tokyo Station Marunouchi Red-Brick Arches + Giant 23:59 Analog Wall Clock!
+    ctx.fillStyle = '#8F3128';
+    ctx.fillRect(x0, y0 + 4, w - 34, wallH - 8);
+    // Crisp white limestone mortar bands & brick joints
+    ctx.fillStyle = '#EFE9DC';
+    ctx.fillRect(x0, y0 + 12, w - 34, 3);
+    ctx.fillRect(x0, y0 + 29, w - 34, 3);
+    ctx.strokeStyle = 'rgba(9, 10, 13, 0.45)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let bx = x0 + 18; bx < x0 + w - 34; bx += 22) {
+      ctx.moveTo(bx, y0 + 5);
+      ctx.lineTo(bx, y0 + 12);
+      ctx.moveTo(bx + 11, y0 + 15);
+      ctx.lineTo(bx + 11, y0 + 29);
+      ctx.moveTo(bx, y0 + 32);
+      ctx.lineTo(bx, y0 + wallH - 4);
+    }
+    ctx.stroke();
+
+    // Classic Marunouchi arched windows with limestone keystones
+    const archXs = [x0 + 66, x0 + 120, x0 + 408, x0 + 468, x0 + 528, x0 + 648];
+    for (let i = 0; i < archXs.length; i++) {
+      const ax = archXs[i];
+      ctx.fillStyle = '#182235';
+      ctx.strokeStyle = '#EFE9DC';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(ax, y0 + 22, 14, Math.PI, 0);
+      ctx.lineTo(ax + 14, y0 + 39);
+      ctx.lineTo(ax - 14, y0 + 39);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#090A0D';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      // Warm interior window sheen
+      ctx.fillStyle = 'rgba(255, 224, 122, 0.28)';
+      ctx.fillRect(ax - 9, y0 + 20, 6, 15);
+    }
+
+    // Giant Iconic Tokyo Station 23:59 Golden-Rimmed Analog Clock on right eaves!
+    const clkX = x0 + 754;
+    const clkY = y0 + 22;
+    ctx.fillStyle = '#090A0D';
+    ctx.beginPath();
+    ctx.arc(clkX + 2, clkY + 2, 19, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FAF8F2';
+    ctx.strokeStyle = COLORS.yellow;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(clkX, clkY, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // Hour & minute hands locked at 23:59!
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(clkX, clkY);
+    ctx.lineTo(clkX - 1.5, clkY - 10);
+    ctx.moveTo(clkX, clkY);
+    ctx.lineTo(clkX - 3, clkY - 14);
+    ctx.stroke();
+    // Sweeping urgent red second-hand
+    const secAng = -Math.PI * 0.5 + (t % 60) * ((Math.PI * 2) / 60);
+    ctx.strokeStyle = COLORS.magenta;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(clkX, clkY);
+    ctx.lineTo(clkX + Math.cos(secAng) * 14, clkY + Math.sin(secAng) * 14);
+    ctx.stroke();
+    ctx.fillStyle = '#090A0D';
+    ctx.beginPath();
+    ctx.arc(clkX, clkY, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2. Dynamic Illuminated JR Station Signboard overriding static 平冢 sign for stations 2..6!
+  if (stIdx > 0) {
+    const signs = [
+      { main: '平 冢 站', left: '◀ 茅崎', right: '大矶 ▶', bar: COLORS.yellow },
+      { main: '茅 崎 站', left: '◀ 藤泽', right: '平冢 ▶', bar: COLORS.cyan },
+      { main: '藤 泽 站', left: '◀ 横滨', right: '江ノ電 ▶', bar: '#1C7C54' },
+      { main: '横 滨 站', left: '◀ 品川/新宿', right: '藤泽 ▶', bar: COLORS.magenta },
+      state.route === 'shinjuku'
+        ? { main: '涩 谷 换 乘', left: '◀ 新宿', right: '山手线 ▶', bar: COLORS.magenta }
+        : { main: '品 川 站', left: '◀ 东京', right: '新干线 ▶', bar: '#0099E5' },
+      state.route === 'shinjuku'
+        ? { main: '新 宿 终 电', left: '◀ 歌舞伎町', right: '不夜城 ▶', bar: COLORS.yellow }
+        : { main: '东 京 终 电', left: '◀ 终着', right: '丸之内 ▶', bar: COLORS.magenta },
+    ];
+    const sg = signs[stIdx];
+    const sbX = x0 + 182;
+    const sbW = 152;
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(sbX + 18, y0, 4, 8);
+    ctx.fillRect(sbX + sbW - 22, y0, 4, 8);
+    ctx.fillRect(sbX + 4, y0 + 10, sbW, 28);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 2.8;
+    ctx.fillRect(sbX, y0 + 7, sbW, 27);
+    ctx.strokeRect(sbX, y0 + 7, sbW, 27);
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(sbX + 2, y0 + 24, sbW - 4, 8);
+    ctx.fillStyle = sg.bar;
+    ctx.fillRect(sbX + 44, y0 + 25.5, 64, 5);
+    ctx.fillStyle = '#090A0D';
+    ctx.font = '900 12.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(sg.main, sbX + sbW * 0.5, y0 + 21);
+    ctx.font = '900 8.5px sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.fillText(sg.left, sbX + 6, y0 + 31);
+    ctx.textAlign = 'right';
+    ctx.fillText(sg.right, sbX + sbW - 6, y0 + 31);
+  }
+
+  ctx.restore();
+}
+
+// v1.3 TERRAIN 1: Bidirectional Escalator Belts (ST-03 Fujisawa & ST-05B Shibuya!)
+function drawEscalators(ctx, state) {
+  if (!state.escalators || state.escalators.length === 0) return;
+  const t = state.time || 0;
+  ctx.save();
+  for (let i = 0; i < state.escalators.length; i++) {
+    const esc = state.escalators[i];
+    const isPush = esc.dir > 0;
+    const accent = isPush ? '#22D98A' : COLORS.magenta;
+
+    // Metallic conveyor trough
+    ctx.fillStyle = '#252B38';
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 3;
+    ctx.fillRect(esc.x, esc.y, esc.w, esc.h);
+    ctx.strokeRect(esc.x, esc.y, esc.w, esc.h);
+
+    // Moving metallic ribbed escalator steps
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(esc.x + 2, esc.y + 5, esc.w - 4, esc.h - 10);
+    ctx.clip();
+    const stepSpacing = 22;
+    const offset = ((t * esc.speed * 0.45 * esc.dir) % stepSpacing + stepSpacing) % stepSpacing;
+    ctx.fillStyle = '#363E52';
+    for (let sx = esc.x - stepSpacing + offset; sx < esc.x + esc.w + stepSpacing; sx += stepSpacing) {
+      ctx.fillRect(sx, esc.y + 6, 12, esc.h - 12);
+    }
+    // Scrolling glowing directional chevrons
+    const chevOff = ((t * esc.speed * 0.65 * esc.dir) % 88 + 88) % 88;
+    ctx.fillStyle = isPush ? 'rgba(34, 217, 138, 0.55)' : 'rgba(255, 46, 99, 0.52)';
+    ctx.font = '900 18px sans-serif';
+    ctx.textAlign = 'center';
+    for (let cx = esc.x - 44 + chevOff; cx < esc.x + esc.w + 44; cx += 88) {
+      ctx.fillText(isPush ? '▶ ▶' : '◀ ◀', cx, esc.y + esc.h * 0.5 + 6);
+    }
+    ctx.restore();
+
+    // Top & bottom yellow safety trim rails
+    ctx.fillStyle = COLORS.yellow;
+    ctx.fillRect(esc.x, esc.y, esc.w, 5);
+    ctx.fillRect(esc.x, esc.y + esc.h - 5, esc.w, 5);
+    ctx.strokeRect(esc.x, esc.y, esc.w, esc.h);
+
+    // Crisp side label badge
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(esc.x + 8, esc.y + 8, 92, 18);
+    ctx.fillStyle = accent;
+    ctx.font = '900 10px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(isPush ? '⚡ 顺行扶梯 ▶' : '◀ 逆行扶梯 ⚡', esc.x + 13, esc.y + 20);
+  }
+  ctx.restore();
+}
+
+// v1.3 TERRAIN 2: Left Island Express Periodic 8.5s Stopping Train (UNMISSABLE Golden Floodlights + Tactile Bay!)
+function drawLeftExpressTrain(ctx, state) {
+  const le = state.leftExpress;
+  if (!le || !le.enabled) return;
+  const y0 = T.TOP_HUD_H + 46;
+  const h = T.WORLD_H - T.WALL_PAD - y0 - 6;
+  const t = state.time || 0;
+
+  ctx.save();
+
+  // 1. PERMANENT UNMISSABLE LEFT PLATFORM TACTILE SAFETY LINE + BOARDING ZONE (matches right side!)
+  ctx.fillStyle = le.state === 'docked' ? COLORS.yellow : '#E5B81A';
+  ctx.fillRect(T.WALL_PAD, y0, 12, h);
+  ctx.strokeStyle = '#090A0D';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(T.WALL_PAD, y0, 12, h);
+  // Tactile braille bumps down the yellow line
+  ctx.fillStyle = '#090A0D';
+  for (let by = y0 + 10; by < y0 + h - 8; by += 18) {
+    ctx.fillRect(T.WALL_PAD + 3, by, 6, 4);
+  }
+
+  // Painted left track edge stencil when train is away (reminds player the left track is live!)
+  if (le.state === 'none') {
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 210, 30, 0.14)';
+    ctx.fillRect(T.WALL_PAD + 12, y0, 34, h);
+    ctx.fillStyle = 'rgba(255, 210, 30, 0.72)';
+    ctx.font = '900 11px sans-serif';
+    ctx.textAlign = 'center';
+    for (let b = 0; b < 3; b++) {
+      const cy = y0 + (h / 3) * (b + 0.5);
+      ctx.fillText('◀ 急行', T.WALL_PAD + 34, cy - 4);
+      ctx.fillText('双倍轨', T.WALL_PAD + 34, cy + 11);
+    }
+    ctx.restore();
+  }
+
+  // 2. DRAMATIC FULL-HEIGHT WARN STRIP WHEN LEFT EXPRESS IS APPROACHING!
+  if (le.state === 'warn') {
+    const flash = Math.floor(t * 14) % 2 === 0;
+    ctx.fillStyle = flash ? 'rgba(255, 46, 99, 0.34)' : 'rgba(255, 210, 30, 0.24)';
+    ctx.fillRect(T.WALL_PAD + 12, y0, 72, h);
+    ctx.strokeStyle = flash ? COLORS.yellow : COLORS.magenta;
+    ctx.lineWidth = 3.5;
+    ctx.strokeRect(T.WALL_PAD + 12, y0, 72, h);
+
+    // Scrolling warning chevrons pointing left
+    ctx.fillStyle = flash ? COLORS.yellow : '#FFFFFF';
+    ctx.font = '900 18px sans-serif';
+    ctx.textAlign = 'center';
+    for (let b = 0; b < 3; b++) {
+      const cy = y0 + (h / 3) * (b + 0.5);
+      ctx.fillText('◀ ◀', T.WALL_PAD + 48, cy + 6);
+    }
+
+    // Loud floating warning plaque
+    ctx.fillStyle = flash ? COLORS.magenta : '#090A0D';
+    ctx.strokeStyle = COLORS.yellow;
+    ctx.lineWidth = 3;
+    ctx.fillRect(T.WALL_PAD + 20, y0 + h * 0.5 - 28, 178, 56);
+    ctx.strokeRect(T.WALL_PAD + 20, y0 + h * 0.5 - 28, 178, 56);
+    ctx.fillStyle = COLORS.yellow;
+    ctx.font = '900 13px sans-serif';
+    ctx.fillText('⚠ 左侧急行进站!!', T.WALL_PAD + 109, y0 + h * 0.5 - 6);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '900 10.5px sans-serif';
+    ctx.fillText('准备左推 · 塞门享 ×2 进度!!', T.WALL_PAD + 109, y0 + h * 0.5 + 14);
+  } else if (le.state === 'docked' || le.state === 'departing') {
+    const slideY = le.state === 'departing' ? -(1 - le.timer / 0.9) * 620 : 0;
+    ctx.translate(0, slideY);
+
+    // 3. BLAZING GOLDEN-WHITE FLOODLIGHT TRAPEZOIDS POURING 108px ONTO THE FLOOR FROM ALL 3 OPEN DOORS!!
+    if (le.state === 'docked') {
+      const glowPulse = 0.24 + Math.sin(t * 10) * 0.06;
+      for (let b = 0; b < 3; b++) {
+        const by = y0 + 18 + b * ((h - 28) / 3);
+        const bh = (h - 68) / 3;
+        ctx.fillStyle = `rgba(255, 224, 96, ${glowPulse})`;
+        ctx.beginPath();
+        ctx.moveTo(T.WALL_PAD + 10, by);
+        ctx.lineTo(T.WALL_PAD + 116, by - 14);
+        ctx.lineTo(T.WALL_PAD + 116, by + bh + 14);
+        ctx.lineTo(T.WALL_PAD + 10, by + bh);
+        ctx.closePath();
+        ctx.fill();
+
+        // Bright animated left-pointing dunk arrows inside each glowing floodlight bay!
+        const arrowShift = ((t * 54) % 24);
+        ctx.fillStyle = COLORS.magenta;
+        ctx.strokeStyle = '#090A0D';
+        ctx.lineWidth = 3;
+        ctx.font = '900 17px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeText('◀ ◀', T.WALL_PAD + 68 - arrowShift * 0.5, by + bh * 0.5 + 6);
+        ctx.fillText('◀ ◀', T.WALL_PAD + 68 - arrowShift * 0.5, by + bh * 0.5 + 6);
+      }
+    }
+
+    // 4. CHUNKY HIGH-CONTRAST CRIMSON-GOLD LIMITED EXPRESS CAR FUSELAGE ALONG LEFT EDGE!
+    ctx.fillStyle = '#181C28';
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 3.5;
+    ctx.fillRect(0, y0 - 4, T.WALL_PAD + 12, h + 8);
+    ctx.strokeRect(0, y0 - 4, T.WALL_PAD + 12, h + 8);
+    // Blazing Magenta + Gold Limited Express racing livery stripes
+    ctx.fillStyle = COLORS.magenta;
+    ctx.fillRect(3, y0, 11, h);
+    ctx.fillStyle = COLORS.yellow;
+    ctx.fillRect(14, y0, 5, h);
+
+    // 3 brightly-lit glowing open express doors jutting cleanly into the left edge
+    for (let b = 0; b < 3; b++) {
+      const by = y0 + 18 + b * ((h - 28) / 3);
+      const bh = (h - 68) / 3;
+      ctx.fillStyle = '#FFF7D4';
+      ctx.strokeStyle = '#090A0D';
+      ctx.lineWidth = 3;
+      ctx.fillRect(T.WALL_PAD - 11, by, 24, bh);
+      ctx.strokeRect(T.WALL_PAD - 11, by, 24, bh);
+      // Inner golden threshold highlight
+      ctx.fillStyle = COLORS.yellow;
+      ctx.fillRect(T.WALL_PAD + 6, by + 3, 5, bh - 6);
+      // Vertical "活门×2" tag inside doorway
+      ctx.fillStyle = '#090A0D';
+      ctx.font = '900 10.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('活', T.WALL_PAD - 2, by + bh * 0.5 - 10);
+      ctx.fillText('门', T.WALL_PAD - 2, by + bh * 0.5 + 3);
+      ctx.fillStyle = COLORS.magenta;
+      ctx.fillText('×2', T.WALL_PAD - 2, by + bh * 0.5 + 17);
+    }
+
+    // 5. UNMISSABLE BOUNCING SIGNBOARD + LIVE COUNTDOWN BAR BESIDE THE OPEN EXPRESS!
+    if (le.state === 'docked') {
+      const bob = Math.sin(t * 8) * 5;
+      const bx = T.WALL_PAD + 22 + bob;
+      const by = y0 + h * 0.5 - 29;
+      const bw = 152;
+      const bh = 58;
+      ctx.fillStyle = '#090A0D';
+      ctx.fillRect(bx + 4, by + 4, bw, bh);
+      ctx.fillStyle = '#141824';
+      ctx.strokeStyle = COLORS.yellow;
+      ctx.lineWidth = 3;
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeRect(bx, by, bw, bh);
+      ctx.fillStyle = COLORS.magenta;
+      ctx.fillRect(bx, by, 8, bh);
+
+      ctx.fillStyle = COLORS.yellow;
+      ctx.font = '900 13px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`◀ 急行活门 ${le.timer.toFixed(1)}s`, bx + 15, by + 21);
+      ctx.fillStyle = COLORS.cyan;
+      ctx.font = '900 10.5px sans-serif';
+      ctx.fillText('推入左门 ×2进度+双倍账单!', bx + 15, by + 38);
+      // Live golden countdown progress bar
+      const ratio = clamp(le.timer / T.LEFT_EXPRESS_DOCK_SEC, 0, 1);
+      ctx.fillStyle = '#2B3245';
+      ctx.fillRect(bx + 15, by + 45, bw - 24, 6);
+      ctx.fillStyle = ratio < 0.3 ? COLORS.magenta : COLORS.yellow;
+      ctx.fillRect(bx + 15, by + 45, (bw - 24) * ratio, 6);
+    }
+  }
+  ctx.restore();
+}
+
+// v1.3 TERRAIN 3: Yokohama ST-04 Smashable Shinjuku Track Switch (🔀 湘南新宿线道岔!)
+function drawTrackSwitch(ctx, state) {
+  const sw = state.trackSwitch;
+  if (!sw) return;
+  const t = state.time || 0;
+  ctx.save();
+  ctx.translate(sw.x, sw.y);
+
+  // Ground caution pad
+  ctx.fillStyle = sw.broken ? 'rgba(255, 46, 99, 0.22)' : 'rgba(255, 210, 30, 0.24)';
+  ctx.strokeStyle = '#090A0D';
+  ctx.lineWidth = 2;
+  ctx.fillRect(-34, -22, 68, 44);
+  ctx.strokeRect(-34, -22, 68, 44);
+
+  if (sw.broken) {
+    // Smashed sparking bent railway switch!
+    ctx.fillStyle = '#242834';
+    ctx.fillRect(-20, -14, 40, 24);
+    ctx.strokeRect(-20, -14, 40, 24);
+    ctx.strokeStyle = COLORS.magenta;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(22, -32);
+    ctx.stroke();
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(-52, 24, 104, 18);
+    ctx.fillStyle = COLORS.magenta;
+    ctx.font = '900 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🔀 已改道·新宿线!', 0, 36);
+  } else {
+    // Intact glowing yellow-black railway track-switch lever box (`新宿道岔 · 勿砸!`)
+    const blink = Math.floor(t * 7) % 2 === 0;
+    ctx.fillStyle = sw.hitFlashTimer > 0 ? '#FFFFFF' : COLORS.yellow;
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 3;
+    ctx.fillRect(-20, -24, 40, 34);
+    ctx.strokeRect(-20, -24, 40, 34);
+    // Hazard stripes & lever arm
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(-20, -10, 40, 8);
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(0, -24);
+    ctx.lineTo(-14, -44);
+    ctx.stroke();
+    ctx.fillStyle = blink ? COLORS.magenta : COLORS.yellow;
+    ctx.beginPath();
+    ctx.arc(-14, -44, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Tempting "🔀 新宿道岔 · 勿砸!" badge
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(-50, 14, 100, 18);
+    ctx.strokeStyle = blink ? COLORS.magenta : COLORS.yellow;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(-50, 14, 100, 18);
+    ctx.fillStyle = blink ? COLORS.yellow : '#FFFFFF';
+    ctx.font = '900 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🔀 新宿道岔 · 勿砸!', 0, 26);
   }
   ctx.restore();
 }
@@ -830,8 +1805,14 @@ function drawTrainDoorZone(ctx, state, vfx) {
   const h = T.WORLD_H - T.WALL_PAD - y0;
 
   const bayCount = 3;
-  const bayGap = 24;
-  const bayH = (h - bayGap * (bayCount + 1)) / bayCount;
+  const cabH = 74;
+  const bodyY0 = y0 + cabH;
+  const bodyH = h - cabH;
+  const bayGap = 20;
+  const bayH = (bodyH - bayGap * (bayCount + 1)) / bayCount;
+  const roofX = T.WORLD_W - 28;
+  const roofW = T.WORLD_W - roofX;
+  const sideW = roofX - x0;
   const trainY = (vfx && vfx.trainOffsetY) || 0;
   const isSwapping = Boolean(state && state.trainSwapTimer > 0);
   const isMoving = Math.abs(trainY) > 6;
@@ -856,10 +1837,46 @@ function drawTrainDoorZone(ctx, state, vfx) {
 
   ctx.save();
   ctx.beginPath();
-  ctx.rect(x0 - 44, y0, w + 44, h);
+  ctx.rect(x0 - 150, y0, w + 150, h);
   ctx.clip();
 
-  // Inked railway ballast & steel rails visible while train swaps!
+  // First-boarding crystal-clear platform hint ("把乘客推进电车 ▶") until player scores their first Door KO!
+  if (
+    state &&
+    state.screen === 'playing' &&
+    state.stageType !== 'train_car' &&
+    (state.doorKoCount || 0) === 0 &&
+    !isSwapping &&
+    !isMoving
+  ) {
+    const bob = Math.sin((state.time || 0) * 6) * 5;
+    const midY = bodyY0 + bodyH * 0.5;
+    ctx.save();
+    ctx.translate(x0 - 34 + bob, midY);
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(-108, -15, 96, 30);
+    ctx.strokeStyle = '#009E60';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(-108, -15, 96, 30);
+    // Arrowhead pointing right into the lit open train car!
+    ctx.fillStyle = '#009E60';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-14, -12);
+    ctx.lineTo(-14, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = COLORS.yellow;
+    ctx.font = '900 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('推进电车上车', -60, 4);
+    ctx.restore();
+  }
+
+  // Inked railway ballast & steel rails visible ONLY while train swaps!
   ctx.fillStyle = '#14161C';
   ctx.fillRect(x0, y0, w, h);
   ctx.fillStyle = '#2B2E38';
@@ -898,97 +1915,264 @@ function drawTrainDoorZone(ctx, state, vfx) {
   // Live arriving/departing train vertical transform
   ctx.translate(0, Math.round(trainY));
 
-  // Crisp B&W manga inked train car body (#EAE6DC steel + bold black G-pen ink lines)
-  ctx.fillStyle = '#EAE6DC';
-  ctx.fillRect(x0, y0, w, h);
-  ctx.strokeStyle = '#090A0D';
-  ctx.lineWidth = 3.5;
-  ctx.strokeRect(x0, y0, w, h);
-
-  // Inked horizontal corrugation lines
-  ctx.strokeStyle = 'rgba(9, 10, 13, 0.25)';
-  ctx.lineWidth = 1.2;
+  // === 1. TOP 2.5D 3/4 FRONT CAB FACE (JR E231 Shonan Line Train Nose + Windshield + Twin Headlights!!) ===
+  // Twin warm headlight cones projecting upward when train glides in/out or idles!
+  ctx.save();
+  ctx.fillStyle = isMoving ? 'rgba(255, 232, 110, 0.34)' : 'rgba(255, 232, 110, 0.16)';
   ctx.beginPath();
-  for (let y = y0 + 10; y < y0 + h; y += 14) {
-    ctx.moveTo(x0 + 2, y);
-    ctx.lineTo(T.WORLD_W - 18, y);
-  }
+  ctx.moveTo(x0 + 14, y0 + 12);
+  ctx.lineTo(x0 + 2, y0 - 14);
+  ctx.lineTo(x0 + 34, y0 - 14);
+  ctx.lineTo(x0 + 24, y0 + 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x0 + 50, y0 + 12);
+  ctx.lineTo(x0 + 42, y0 - 14);
+  ctx.lineTo(x0 + 78, y0 - 14);
+  ctx.lineTo(x0 + 62, y0 + 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Heavy steel front coupler sticking out the top center of the train nose
+  ctx.fillStyle = '#2A2F3A';
+  ctx.strokeStyle = '#090A0D';
+  ctx.lineWidth = 2;
+  ctx.fillRect(x0 + 33, y0 + 1, 14, 9);
+  ctx.strokeRect(x0 + 33, y0 + 1, 14, 9);
+
+  // Slanted 2.5D stainless-steel front cab housing (beveled corners!)
+  ctx.fillStyle = '#EAE7DF';
+  ctx.strokeStyle = '#090A0D';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(x0 + 8, y0 + 8);
+  ctx.lineTo(T.WORLD_W - 6, y0 + 8);
+  ctx.lineTo(T.WORLD_W, y0 + 22);
+  ctx.lineTo(T.WORLD_W, bodyY0);
+  ctx.lineTo(x0, bodyY0);
+  ctx.lineTo(x0, y0 + 20);
+  ctx.closePath();
+  ctx.fill();
   ctx.stroke();
 
-  // Sharp jet-black commuter stripe + safety-yellow trim
+  // Iconic JR Shonan Line front bumper stripe (Green + Orange across the front nose!)
+  ctx.fillStyle = '#009E60';
+  ctx.fillRect(x0 + 4, y0 + 13, w - 10, 6);
+  ctx.fillStyle = '#FF7A00';
+  ctx.fillRect(x0 + 3, y0 + 19, w - 8, 5);
   ctx.fillStyle = '#090A0D';
-  ctx.fillRect(x0 + 8, y0, 9, h);
-  ctx.fillStyle = COLORS.yellow;
-  ctx.fillRect(x0 + 17, y0, 3, h);
+  ctx.fillRect(x0 + 2, y0 + 24, w - 6, 2);
 
-  // Screentone dark roof curve + air-con vent louver boxes on far right
-  ctx.fillStyle = '#181A20';
-  ctx.fillRect(T.WORLD_W - 18, y0, 18, h);
-  ctx.fillStyle = '#F3EFE6';
-  ctx.fillRect(T.WORLD_W - 16, y0, 2, h);
-  for (let vy = y0 + 46; vy < y0 + h - 40; vy += 176) {
-    ctx.fillStyle = '#2B2F3B';
-    ctx.strokeStyle = '#090A0D';
-    ctx.lineWidth = 1.6;
-    ctx.fillRect(T.WORLD_W - 14, vy, 11, 54);
-    ctx.strokeRect(T.WORLD_W - 14, vy, 11, 54);
+  // Twin bright glowing yellow round headlights + tiny red tail-light dots!
+  ctx.fillStyle = '#FFE44D';
+  ctx.strokeStyle = '#090A0D';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x0 + 18, y0 + 17, 5, 0, Math.PI * 2);
+  ctx.arc(x0 + 58, y0 + 17, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(x0 + 16, y0 + 15, 2.5, 2.5);
+  ctx.fillRect(x0 + 56, y0 + 15, 2.5, 2.5);
+
+  // Panoramic dark-tinted 2.5D driver's front windshield + diagonal manga glass shine!
+  ctx.fillStyle = '#182235';
+  ctx.strokeStyle = '#090A0D';
+  ctx.lineWidth = 2.6;
+  ctx.fillRect(x0 + 5, y0 + 28, w - 12, 26);
+  ctx.strokeRect(x0 + 5, y0 + 28, w - 12, 26);
+  // Subtle conductor cap silhouette inside cab windshield!
+  ctx.fillStyle = '#2F3E58';
+  ctx.fillRect(x0 + 13, y0 + 40, 12, 12);
+  ctx.fillStyle = '#FAF8F2';
+  ctx.fillRect(x0 + 12, y0 + 36, 14, 5);
+  // Diagonal crisp white manga windshield shine streaks
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(x0 + 34, y0 + 51);
+  ctx.lineTo(x0 + 48, y0 + 31);
+  ctx.moveTo(x0 + 46, y0 + 51);
+  ctx.lineTo(x0 + 56, y0 + 36);
+  ctx.stroke();
+
+  // Glowing JR Destination LED Banner right behind windshield ("23:59 終電")
+  ctx.fillStyle = '#090A0D';
+  ctx.fillRect(x0 + 5, y0 + 56, w - 12, 15);
+  ctx.fillStyle = '#FF9F1C';
+  ctx.font = '900 9.5px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('JR 終電 4号車', x0 + 5 + (w - 12) * 0.5, y0 + 67);
+
+  // === 2. 2.5D 3/4 OBLIQUE COMMUTER CAR BODY (Standing Left Side-Wall + Elevated Silver Roof!) ===
+  // Stainless-steel oblique left side wall
+  ctx.fillStyle = '#EAE7DF';
+  ctx.fillRect(x0, bodyY0, sideW, bodyH);
+  ctx.strokeStyle = '#090A0D';
+  ctx.lineWidth = 3.2;
+  ctx.strokeRect(x0, bodyY0, sideW, bodyH);
+
+  // Iconic JR Shonan Line Green & Orange livery stripe running along the steel side wall pillars!
+  ctx.fillStyle = '#009E60';
+  ctx.fillRect(x0 + 3, bodyY0 + 1, 7, bodyH - 2);
+  ctx.fillStyle = '#FF7A00';
+  ctx.fillRect(x0 + 10, bodyY0 + 1, 5, bodyH - 2);
+  ctx.fillStyle = '#090A0D';
+  ctx.fillRect(x0 + 15, bodyY0 + 1, 2, bodyH - 2);
+
+  // Tinted passenger windows nestled on the pillars between open doorways!
+  for (let pIdx = 0; pIdx <= bayCount; pIdx++) {
+    const py = bodyY0 + pIdx * (bayH + bayGap) + 3;
+    const ph = bayGap - 6;
+    if (ph >= 10) {
+      ctx.fillStyle = '#25334C';
+      ctx.fillRect(x0 + 20, py, sideW - 26, ph);
+      ctx.strokeStyle = '#090A0D';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(x0 + 20, py, sideW - 26, ph);
+      ctx.fillStyle = 'rgba(255, 245, 200, 0.45)';
+      ctx.fillRect(x0 + 24, py + 2, sideW - 34, ph - 4);
+    }
   }
 
-  // Inked "4号車" commuter car plate near top of train body
-  ctx.fillStyle = '#090A0D';
-  ctx.fillRect(x0 + 23, y0 + 4, 34, 15);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '900 9.5px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('4号車', x0 + 40, y0 + 15);
+  // Elevated 2.5D curved silver train roof on far right + drop shadow onto side wall!
+  ctx.fillStyle = 'rgba(9, 10, 13, 0.28)';
+  ctx.fillRect(roofX - 5, bodyY0, 5, bodyH);
+  ctx.fillStyle = '#C9CFD9';
+  ctx.fillRect(roofX, bodyY0, roofW, bodyH);
+  ctx.fillStyle = '#E5E9F0';
+  ctx.fillRect(roofX + 2, bodyY0, 6, bodyH);
+  ctx.strokeStyle = '#090A0D';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(roofX, bodyY0);
+  ctx.lineTo(roofX, bodyY0 + bodyH);
+  ctx.stroke();
 
-  // 3 Stark Inked Open Commuter Train Door Bays (high-contrast dark interior + hanging つり革 handstraps!)
+  // 2 white 3D rooftop HVAC air-conditioner units + silver diamond pantograph (集电弓)!
+  const acYs = [bodyY0 + 48, bodyY0 + bodyH - 110];
+  for (let a = 0; a < acYs.length; a++) {
+    const vy = acYs[a];
+    ctx.fillStyle = '#F2F4F8';
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(roofX + 6, vy, 16, 56);
+    ctx.strokeRect(roofX + 6, vy, 16, 56);
+    ctx.fillStyle = '#7E8696';
+    for (let ly = vy + 8; ly < vy + 48; ly += 8) {
+      ctx.fillRect(roofX + 9, ly, 10, 3);
+    }
+  }
+  // Diamond silver roof pantograph (集电弓) right in the center of the roof!
+  const pantoY = bodyY0 + bodyH * 0.5;
+  ctx.strokeStyle = '#090A0D';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(roofX + 14, pantoY - 22);
+  ctx.lineTo(roofX + 6, pantoY);
+  ctx.lineTo(roofX + 14, pantoY + 22);
+  ctx.lineTo(roofX + 22, pantoY);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.fillStyle = '#525B6B';
+  ctx.fillRect(roofX + 5, pantoY - 2, 18, 4);
+
+  // === 3. THREE 2.5D OBLIQUE BRIGHT WARM-LIT OPEN TRAIN DOORWAYS (with Blue Bench Seats & Hanging Straps!) ===
   for (let i = 0; i < bayCount; i++) {
     const bx = x0 + 2;
-    const by = y0 + bayGap + i * (bayH + bayGap);
-    const bw = w - 20;
+    const by = bodyY0 + bayGap + i * (bayH + bayGap);
+    const bw = sideW - 4;
 
-    // Deep stark manga ink interior (high contrast on white paper!)
-    ctx.fillStyle = beckonFlash ? '#2A2315' : '#14161C';
+    // Warm fluorescent cabin glow spilling onto the platform threshold so it NEVER reads like a dark pit!
+    if (slamProgress <= 0.15 && !isSwapping) {
+      ctx.fillStyle = beckonFlash ? 'rgba(255, 224, 102, 0.34)' : 'rgba(255, 245, 200, 0.24)';
+      ctx.fillRect(x0 - 22, by + 6, 22, bayH - 12);
+    }
+
+    // Bright warm-cream fluorescent commuter train cabin floor!
+    ctx.fillStyle = beckonFlash ? '#FFF2B2' : '#FAF1D6';
     ctx.fillRect(bx, by, bw, bayH);
 
-    // Subtle diagonal comic hatching inside doorway
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-    ctx.lineWidth = 1.2;
+    // 2.5D oblique doorway depth bevel at top/bottom jambs (creates crisp 3D recession into the car!)
+    ctx.fillStyle = '#D5CCB4';
     ctx.beginPath();
-    for (let hy = by + 10; hy < by + bayH; hy += 12) {
-      ctx.moveTo(bx + 6, hy);
-      ctx.lineTo(bx + bw - 6, hy - 10);
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx + bw, by);
+    ctx.lineTo(bx + bw, by + 9);
+    ctx.lineTo(bx + 7, by + 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(bx, by + bayH);
+    ctx.lineTo(bx + bw, by + bayH);
+    ctx.lineTo(bx + bw, by + bayH - 9);
+    ctx.lineTo(bx + 7, by + bayH - 9);
+    ctx.closePath();
+    ctx.fill();
+
+    // Warm interior cabin floor grid tiles
+    ctx.strokeStyle = 'rgba(130, 118, 92, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let gy = by + 18; gy < by + bayH - 8; gy += 18) {
+      ctx.moveTo(bx + 5, gy);
+      ctx.lineTo(bx + bw - 14, gy);
     }
     ctx.stroke();
 
-    // Hanging Japanese commuter handstraps (つり革) dangling inside open train doorway!
-    ctx.strokeStyle = 'rgba(244, 240, 230, 0.45)';
-    ctx.lineWidth = 1.6;
-    for (let s = 0; s < 3; s++) {
-      const sy = by + 30 + s * 42;
-      const sx = bx + bw - 14;
+    // Classic Japanese commuter train padded BLUE bench seats along the far-right interior cabin wall!
+    ctx.fillStyle = '#2B6CB0';
+    ctx.fillRect(bx + bw - 14, by + 10, 13, bayH - 20);
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(bx + bw - 14, by + 10, 13, bayH - 20);
+    ctx.fillStyle = '#5390D9';
+    ctx.fillRect(bx + bw - 13, by + 12, 4, bayH - 24);
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 1.1;
+    for (let sy = by + 34; sy < by + bayH - 18; sy += 26) {
       ctx.beginPath();
-      ctx.moveTo(sx + 6, sy);
-      ctx.lineTo(sx - 2, sy);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(sx - 6, sy, 4.5, 0, Math.PI * 2);
+      ctx.moveTo(bx + bw - 14, sy);
+      ctx.lineTo(bx + bw - 1, sy);
       ctx.stroke();
     }
 
-    // Crisp metallic white door sill + rivet ticks
+    // Overhead stainless handrail pole + hanging white commuter straps (つり革)!
+    ctx.strokeStyle = '#6B7280';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(bx + bw - 20, by + 8);
+    ctx.lineTo(bx + bw - 20, by + bayH - 8);
+    ctx.stroke();
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(bx, by, 4, bayH);
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 1.5;
+    for (let s = 0; s < 3; s++) {
+      const sy = by + 26 + s * 36;
+      const sx = bx + bw - 20;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
 
-    // Squished B&W Manga Passenger Faces & Flat Palms pressed against the glass!
+    // Crisp metallic doorway threshold step plate
+    ctx.fillStyle = '#D6D2C6';
+    ctx.fillRect(bx, by, 5, bayH);
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(bx + 5, by, 1.5, bayH);
+
+    // Squished B&W Manga Passenger Faces & Flat Palms pressed against the train doorway!
     let bayCountDrawn = 0;
     for (let s = 0; s < squished.length; s++) {
       const sq = squished[s];
       if (sq.bayIndex !== i) continue;
       bayCountDrawn += 1;
-      const sx = bx + 22 + ((sq.slot * 7) % 26);
-      const sy = by + 26 + ((bayCountDrawn * 32) % Math.max(24, bayH - 46));
+      const sx = bx + 18 + ((sq.slot * 7) % 16);
+      const sy = by + 24 + ((bayCountDrawn * 28) % Math.max(22, bayH - 42));
       const pop = 1 + (sq.popTimer > 0 ? (sq.popTimer / 0.3) * 0.48 : 0);
 
       ctx.save();
@@ -998,49 +2182,49 @@ function drawTrainDoorZone(ctx, state, vfx) {
       ctx.strokeStyle = '#090A0D';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(-11, 5, 4.5, 0, Math.PI * 2);
-      ctx.arc(11, 5, 4.5, 0, Math.PI * 2);
+      ctx.arc(-10, 5, 4.2, 0, Math.PI * 2);
+      ctx.arc(10, 5, 4.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.beginPath();
-      ctx.ellipse(0, 0, 10.5, 8.8, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 9.8, 8.2, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       if (sq.isMidBoss) {
         ctx.fillStyle = COLORS.yellow;
-        ctx.fillRect(-10, -7, 20, 4);
+        ctx.fillRect(-9, -7, 18, 4);
       } else if (sq.kind === 'door_rusher') {
         ctx.fillStyle = COLORS.magenta;
-        ctx.fillRect(-2, 7, 4, 6);
+        ctx.fillRect(-2, 7, 4, 5);
       } else if (sq.kind === 'phone_walker') {
         ctx.fillStyle = COLORS.cyan;
-        ctx.fillRect(7, 2, 5, 8);
+        ctx.fillRect(6, 2, 5, 7);
       }
       ctx.fillStyle = '#090A0D';
-      ctx.fillRect(-5, -2, 3, 2.2);
-      ctx.fillRect(2, -2, 3, 2.2);
+      ctx.fillRect(-4.5, -2, 2.8, 2.2);
+      ctx.fillRect(2, -2, 2.8, 2.2);
       ctx.beginPath();
-      ctx.arc(0, 3.2, 2.3, 0, Math.PI * 2);
+      ctx.arc(0, 3, 2.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
-    // Sliding steel doors (half-closing warning during final 5s bell, translucent when shut!)
+    // 2.5D Sliding steel train doors (half-closing warning during final 5s bell, glass pane visible!)
     const bellNarrow = state && state.bellWarnTriggered && !isSwapping ? 0.16 : 0;
     const isFaulty = state && state.anomalyId === 'faulty_doors' && state.faultyBayIndex === i;
-    const leafH = bayH * (0.11 + Math.max(slamProgress * 0.39, bellNarrow));
-    ctx.fillStyle = slamProgress > 0.1 ? 'rgba(234, 230, 220, 0.78)' : '#D4D0C4';
+    const leafH = bayH * (0.12 + Math.max(slamProgress * 0.38, bellNarrow));
+    ctx.fillStyle = slamProgress > 0.1 ? 'rgba(218, 224, 232, 0.86)' : '#CFD5DF';
     ctx.fillRect(bx + 2, by, bw - 2, leafH);
     ctx.fillRect(bx + 2, by + bayH - leafH, bw - 2, leafH);
 
     // Crisp white diagonal manga glass shine streaks on door leaves
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(bx + 10, by + Math.min(leafH - 5, 16));
-    ctx.lineTo(bx + 24, by + 4);
+    ctx.moveTo(bx + 10, by + Math.min(leafH - 5, 14));
+    ctx.lineTo(bx + 22, by + 4);
     ctx.moveTo(bx + 10, by + bayH - 4);
-    ctx.lineTo(bx + 24, by + bayH - Math.min(leafH - 4, 16));
+    ctx.lineTo(bx + 22, by + bayH - Math.min(leafH - 4, 14));
     ctx.stroke();
 
     ctx.fillStyle = COLORS.yellow;
@@ -1052,13 +2236,13 @@ function drawTrainDoorZone(ctx, state, vfx) {
       : state && state.bellWarnTriggered && Math.floor(state.time * 12) % 2 === 0
       ? COLORS.magenta
       : beckon && slamProgress <= 0.05
-      ? COLORS.magenta
+      ? '#009E60'
       : '#090A0D';
     ctx.lineWidth = isFaulty || beckon ? 3.5 : 2.8;
     ctx.strokeRect(bx, by, bw, bayH);
 
     if (isFaulty) {
-      // Yellow-black diagonal maintenance tape X sealing this door into a super-bouncy bumper!
+      // Yellow-black diagonal maintenance tape X sealing this door into a pinball bumper!
       ctx.save();
       ctx.fillStyle = 'rgba(9, 10, 13, 0.65)';
       ctx.fillRect(bx, by, bw, bayH);
@@ -1078,16 +2262,19 @@ function drawTrainDoorZone(ctx, state, vfx) {
       ctx.fillStyle = '#090A0D';
       ctx.fillRect(bx + 4, by + bayH * 0.5 - 12, bw - 8, 24);
       ctx.fillStyle = COLORS.yellow;
-      ctx.font = '900 10.5px sans-serif';
+      ctx.font = '900 10px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('点検封锁', bx + bw * 0.5, by + bayH * 0.5 + 4);
       ctx.restore();
     } else if (slamProgress <= 0.05) {
+      // High-contrast boarding pill inside bright lit train doorway ("上车▶" / "电车门")
+      ctx.fillStyle = beckonFlash ? '#009E60' : '#090A0D';
+      ctx.fillRect(bx + 5, by + bayH * 0.5 - 11, bw - 21, 22);
       ctx.fillStyle = beckonFlash ? COLORS.yellow : '#FFFFFF';
-      ctx.font = '900 12px sans-serif';
+      ctx.font = '900 10.5px sans-serif';
       ctx.textAlign = 'center';
-      const doorLbl = state && state.anomalyId === 'faulty_doors' ? '活门×2▶' : beckon ? '塞门▶' : '车门';
-      ctx.fillText(doorLbl, bx + bw * 0.48, by + bayH * 0.54);
+      const doorLbl = state && state.anomalyId === 'faulty_doors' ? '活门×2▶' : beckon ? '上车▶' : '电车门';
+      ctx.fillText(doorLbl, bx + 5 + (bw - 21) * 0.5, by + bayH * 0.5 + 4);
     }
   }
 
@@ -1289,32 +2476,79 @@ function drawTrainCarEnvironment(ctx, state) {
   ctx.fillText('▶ 贯通门 · 踹飞下节 ▶', 0, 5);
   ctx.restore();
 
-  // 4. Emergency Braking Warning Arrows & Metallic Wheel Sparks!
+  // 4. Emergency Braking Warning Arrows (bidirectional!) & Metallic Wheel Sparks!
   if (warn || braking) {
     const pulse = Math.floor(t * 16) % 2 === 0;
-    ctx.fillStyle = braking ? 'rgba(255, 210, 30, 0.24)' : 'rgba(255, 46, 99, 0.16)';
+    const bDir = state.trainCarBrakeDir || 1;
+    ctx.fillStyle = braking
+      ? bDir < 0
+        ? 'rgba(34, 217, 138, 0.22)'
+        : 'rgba(255, 210, 30, 0.24)'
+      : 'rgba(255, 46, 99, 0.16)';
     ctx.fillRect(minX, minY, carW, carH);
-    const arrowShift = (t * (braking ? 680 : 240)) % 90;
-    ctx.fillStyle = braking ? (pulse ? COLORS.yellow : COLORS.magenta) : COLORS.magenta;
+    const arrowShift = ((t * (braking ? 680 : 240) * bDir) % 90 + 90) % 90;
+    ctx.fillStyle = braking ? (pulse ? (bDir < 0 ? '#22D98A' : COLORS.yellow) : COLORS.magenta) : COLORS.magenta;
     ctx.font = '900 32px sans-serif';
     ctx.textAlign = 'center';
-    for (let ax = minX + 70 + arrowShift; ax < maxX - 50; ax += 140) {
-      ctx.fillText('▶▶', ax, minY + carH * 0.5 + 12);
+    for (let ax = minX + 40 + arrowShift; ax < maxX - 30; ax += 140) {
+      ctx.fillText(bDir < 0 ? '◀◀' : '▶▶', ax, minY + carH * 0.5 + 12);
     }
     if (braking) {
-      // Metallic sparks roaring off top & bottom bogie wheel tracks!
-      ctx.strokeStyle = COLORS.yellow;
+      ctx.strokeStyle = bDir < 0 ? '#22D98A' : COLORS.yellow;
       ctx.lineWidth = 3;
       ctx.beginPath();
       for (let i = 0; i < 14; i++) {
         const sx = minX + ((i * 79 + t * 920) % carW);
         ctx.moveTo(sx, minY - 36);
-        ctx.lineTo(sx - 28, minY - 50);
+        ctx.lineTo(sx - 28 * bDir, minY - 50);
         ctx.moveTo(sx, maxY + 36);
-        ctx.lineTo(sx - 28, maxY + 50);
+        ctx.lineTo(sx - 28 * bDir, maxY + 50);
       }
       ctx.stroke();
     }
+  }
+
+  // 5. Shattered Carriage Window Spiderweb Cracks (+¥40,000 per slammed window!)
+  if (state.trainCarWindowCracks && state.trainCarWindowCracks.length > 0) {
+    ctx.save();
+    for (let i = 0; i < state.trainCarWindowCracks.length; i++) {
+      const cr = state.trainCarWindowCracks[i];
+      const cy = cr.side === 'top' ? minY - 14 : maxY + 14;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let r = 0; r < 6; r++) {
+        const a = (r / 6) * Math.PI * 2 + i * 0.4;
+        ctx.moveTo(cr.x, cy);
+        ctx.lineTo(cr.x + Math.cos(a) * 18, cy + Math.sin(a) * 12);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = '#090A0D';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 6. Active Train Car Theme Event Ribbon across top eaves!
+  const carMeta = TRAIN_CAR_EVENT_BY_ID[state.trainCarEvent];
+  if (carMeta) {
+    ctx.save();
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(minX + 12, minY - 62, carW - 24, 24);
+    ctx.fillStyle = carMeta.color;
+    ctx.fillRect(minX + 12, minY - 62, 8, 24);
+    ctx.strokeStyle = carMeta.color;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(minX + 12, minY - 62, carW - 24, 24);
+    ctx.fillStyle = carMeta.color;
+    ctx.font = '900 12px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(carMeta.name, minX + 26, minY - 46);
+    ctx.fillStyle = '#FAF8F2';
+    ctx.font = '700 10.5px sans-serif';
+    ctx.fillText(carMeta.sub, minX + 188, minY - 46, carW - 210);
+    ctx.restore();
   }
 
   // Thick manga frame border around interior car
@@ -1325,8 +2559,29 @@ function drawTrainCarEnvironment(ctx, state) {
 }
 
 function drawTrainCarForeground(ctx, state) {
+  // EVENT C: Tunnel Blackout Spotlight & Passing Tunnel Lamp Flashes!
+  if (state.trainCarEvent === 'tunnel_blackout' && (state.trainCarLightTimer || 0) <= 0) {
+    const p = state.player;
+    const lampPulse = Math.sin(state.time * 4.5);
+    const darkAlpha = lampPulse > 0.72 ? 0.34 : 0.76;
+    ctx.save();
+    ctx.fillStyle = `rgba(6, 8, 14, ${darkAlpha})`;
+    ctx.beginPath();
+    ctx.rect(T.TRAIN_CAR_MIN_X, T.TRAIN_CAR_MIN_Y, T.TRAIN_CAR_MAX_X - T.TRAIN_CAR_MIN_X, T.TRAIN_CAR_MAX_Y - T.TRAIN_CAR_MIN_Y);
+    // Cut out player flashlight beam circle around attendant!
+    ctx.arc(p.x + p.aimX * 48, p.y + p.aimY * 48, 142, 0, Math.PI * 2, true);
+    ctx.fill('evenodd');
+    ctx.strokeStyle = 'rgba(0, 209, 255, 0.55)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(p.x + p.aimX * 48, p.y + p.aimY * 48, 142, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Cinematic foreground silhouette rail & swaying commuter handstraps (つり革) along upper car edge!
   const braking = state.trainCarBrakeState === 'braking';
+  const bDir = state.trainCarBrakeDir || 1;
   const railY = T.TRAIN_CAR_MIN_Y - 12;
   ctx.save();
   ctx.globalAlpha = 0.72;
@@ -1336,7 +2591,7 @@ function drawTrainCarForeground(ctx, state) {
   for (let i = 0; i < 6; i++) {
     const hx = T.TRAIN_CAR_MIN_X + 75 + i * 135;
     const swing = braking
-      ? 0.68 + Math.sin(state.time * 32 + i) * 0.14
+      ? 0.68 * bDir + Math.sin(state.time * 32 + i) * 0.14
       : Math.sin(state.time * 5.2 + i * 0.9) * 0.16;
     ctx.save();
     ctx.translate(hx, railY + 2);
@@ -1359,24 +2614,31 @@ function drawTrainCarForeground(ctx, state) {
 
 function drawTrainGrabPole(ctx, pole, state) {
   ctx.save();
+  const isPinball = Boolean(pole.pinball);
+  const flash = (pole.hitFlash || 0) > 0;
   // Ground cast shadow
   ctx.fillStyle = 'rgba(9, 10, 13, 0.34)';
   ctx.beginPath();
   ctx.ellipse(pole.x + 4, pole.y + 4, pole.r * 1.1, pole.r * 0.45, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Floor steel flange base
-  ctx.fillStyle = '#090A0D';
+  // Floor steel flange base (glowing emerald-gold bumper ring in Pinball Brake mode!)
+  ctx.fillStyle = isPinball ? (flash ? '#FFFFFF' : '#22D98A') : '#090A0D';
   ctx.beginPath();
-  ctx.ellipse(pole.x, pole.y, pole.r, pole.r * 0.58, 0, 0, Math.PI * 2);
+  ctx.ellipse(pole.x, pole.y, pole.r + (isPinball ? 5 : 0), (pole.r + (isPinball ? 5 : 0)) * 0.58, 0, 0, Math.PI * 2);
   ctx.fill();
+  if (isPinball) {
+    ctx.strokeStyle = COLORS.yellow;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
   ctx.fillStyle = '#E8E4D8';
   ctx.beginPath();
   ctx.ellipse(pole.x, pole.y - 2, pole.r * 0.68, pole.r * 0.36, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Tall chrome vertical handrail stanchion pole rising upward
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = isPinball ? (flash ? COLORS.yellow : '#22D98A') : '#FFFFFF';
   ctx.strokeStyle = '#090A0D';
   ctx.lineWidth = 3;
   ctx.fillRect(pole.x - 6, pole.y - 78, 12, 78);
@@ -1387,7 +2649,7 @@ function drawTrainGrabPole(ctx, pole, state) {
   // Swinging commuter handstrap (つり革) tilting wildly during Emergency Braking!
   const swing =
     state.trainCarBrakeState === 'braking'
-      ? 0.62 + Math.sin(state.time * 28) * 0.14
+      ? 0.62 * (state.trainCarBrakeDir || 1) + Math.sin(state.time * 28) * 0.14
       : Math.sin(state.time * 5 + pole.x) * 0.14;
   ctx.translate(pole.x, pole.y - 76);
   ctx.rotate(swing);
@@ -1768,6 +3030,35 @@ function drawProjectiles(ctx, projectiles) {
       ctx.strokeRect(-11, -8, 22, 16);
       ctx.fillStyle = COLORS.yellow;
       ctx.fillRect(-4, -8, 8, 16);
+    } else if (pr.kind === 'champagne_cork') {
+      // Sparkling golden spinning champagne cork projectile (flips cyan-gold when parried back!)
+      ctx.rotate(pr.life * 22);
+      ctx.fillStyle = pr.hostile ? COLORS.yellow : COLORS.cyan;
+      ctx.strokeStyle = '#090A0D';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(4, 0, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#D99B38';
+      ctx.fillRect(-10, -4.5, 11, 9);
+      ctx.strokeRect(-10, -4.5, 11, 9);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(2, -3, 3, 3);
+    } else if (pr.kind === 'bill_talisman') {
+      // Flying Golden-Magenta ¥500,000 Invoice Talisman Slip!
+      ctx.rotate(pr.life * 20);
+      ctx.fillStyle = COLORS.yellow;
+      ctx.strokeStyle = '#090A0D';
+      ctx.lineWidth = 2.4;
+      ctx.fillRect(-11, -7, 22, 14);
+      ctx.strokeRect(-11, -7, 22, 14);
+      ctx.fillStyle = COLORS.magenta;
+      ctx.fillRect(-11, -7, 6, 14);
+      ctx.fillStyle = '#090A0D';
+      ctx.font = '900 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('¥', 3, 4);
     } else if (pr.kind === 'water_blade') {
       // Razor crescent water-slash wave from Umbrella Ronin (flips golden-yellow when parried!)
       ctx.fillStyle = pr.hostile ? COLORS.cyan : COLORS.yellow;
@@ -1908,6 +3199,64 @@ function drawEnemyTelegraphs(ctx, state) {
         ctx.lineWidth = 3.5;
         ctx.strokeRect(0, -e.r * 0.9, len, e.r * 1.8);
       }
+    } else if (e.isChampagneBoss) {
+      if (e.bossAttackKind === 'cork_volley') {
+        const pCork = clamp(1 - e.aiTimer / T.CHAMPAGNE_CORK_WINDUP, 0, 1);
+        const angle = Math.atan2(e.attackDirY, e.attackDirX);
+        ctx.translate(e.x, e.y);
+        ctx.rotate(angle);
+        ctx.fillStyle = 'rgba(255, 210, 30, 0.22)';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, 240 * pCork, -0.58, 0.58);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = COLORS.yellow;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, 240, -0.58, 0.58);
+        ctx.stroke();
+      } else if (e.bossAttackKind === 'tower_geyser') {
+        // 360-degree Champagne Tower Geyser slam + 8-way radial cork telegraph!
+        const pGey = clamp(1 - e.aiTimer / T.CHAMPAGNE_GEYSER_WINDUP, 0, 1);
+        const gR = T.CHAMPAGNE_GEYSER_RADIUS;
+        ctx.fillStyle = 'rgba(255, 210, 30, 0.16)';
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, gR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 46, 99, 0.34)';
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, gR * pGey, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = pGey > 0.7 ? COLORS.yellow : COLORS.magenta;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, gR, 0, Math.PI * 2);
+        ctx.stroke();
+        // 8 golden radial cork streaks
+        ctx.strokeStyle = COLORS.yellow;
+        ctx.lineWidth = 2.4;
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2 + state.time * 2;
+          ctx.beginPath();
+          ctx.moveTo(e.x + Math.cos(a) * (e.r + 6), e.y + Math.sin(a) * (e.r + 6));
+          ctx.lineTo(e.x + Math.cos(a) * (gR + 36 * pGey), e.y + Math.sin(a) * (gR + 36 * pGey));
+          ctx.stroke();
+        }
+      } else {
+        const pDrift = clamp(1 - e.aiTimer / T.CHAMPAGNE_DRIFT_WINDUP, 0, 1);
+        const len = T.CHAMPAGNE_DRIFT_SPEED * T.CHAMPAGNE_DRIFT_SEC * 0.82;
+        const angle = Math.atan2(e.attackDirY, e.attackDirX);
+        ctx.translate(e.x, e.y);
+        ctx.rotate(angle);
+        ctx.fillStyle = 'rgba(255, 46, 99, 0.2)';
+        ctx.fillRect(0, -e.r, len, e.r * 2);
+        ctx.fillStyle = 'rgba(255, 210, 30, 0.42)';
+        ctx.fillRect(0, -e.r, len * pDrift, e.r * 2);
+        ctx.strokeStyle = pDrift > 0.7 ? COLORS.yellow : COLORS.magenta;
+        ctx.lineWidth = 3.6;
+        ctx.strokeRect(0, -e.r, len, e.r * 2);
+      }
     } else if (e.isBoss) {
       if (e.bossAttackKind === 'slam') {
         const pSlam = clamp(1 - e.aiTimer / T.BOSS_SLAM_WINDUP_SEC, 0, 1);
@@ -2026,6 +3375,51 @@ function drawEnemyTelegraphs(ctx, state) {
       ctx.lineTo(tipX, 5);
       ctx.closePath();
       ctx.fill();
+    } else if (e.kind === 'flash_streamer') {
+      // Bright cyan-yellow camera flash cone (parryable at shutter pop!)
+      const angle = Math.atan2(e.attackDirY, e.attackDirX);
+      const rCone = T.FLASH_CONE_RANGE;
+      const halfA = T.FLASH_CONE_HALF_ANGLE;
+      ctx.translate(e.x, e.y);
+      ctx.rotate(angle);
+      ctx.fillStyle = progress > 0.72 ? 'rgba(255, 245, 160, 0.42)' : 'rgba(0, 209, 255, 0.18)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, rCone, -halfA, halfA);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 210, 30, 0.34)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, rCone * progress, -halfA, halfA);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = progress > 0.72 ? COLORS.yellow : COLORS.cyan;
+      ctx.lineWidth = progress > 0.72 ? 4 : 2.6;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, rCone, -halfA, halfA);
+      ctx.closePath();
+      ctx.stroke();
+    } else if (e.kind === 'megaphone_caller') {
+      // Expanding golden acoustic rally aura for Megaphone Caller (245px radius!)
+      const rMax = T.MEGAPHONE_RALLY_RADIUS;
+      ctx.fillStyle = 'rgba(255, 210, 30, 0.12)';
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, rMax, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = progress > 0.7 ? COLORS.magenta : COLORS.yellow;
+      ctx.lineWidth = 3.2;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, rMax, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = COLORS.yellow;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, Math.max(18, rMax * progress), 0, Math.PI * 2);
+      ctx.stroke();
     } else if (e.kind === 'backpack_spinner') {
       // Expanding circular 360-degree backpack spin danger ring
       const spinR = def.spinRadius;
@@ -2344,6 +3738,119 @@ function drawGlassGate(ctx, g) {
     ctx.fillRect(-g.hw + 1, py - glassLift - 4, g.hw * 2 - 2, 6);
     ctx.fillStyle = COLORS.yellow;
     ctx.fillRect(-g.hw - 2, py - 4, g.hw * 2 + 4, 4);
+  }
+
+  ctx.restore();
+}
+
+function drawExtinguisher(ctx, ext, time) {
+  // Ground cast shadow
+  ctx.fillStyle = 'rgba(7, 9, 14, 0.42)';
+  ctx.beginPath();
+  ctx.ellipse(ext.x + 3, ext.y + 7, ext.rocketing ? 18 : 13, 6.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(ext.x, ext.y);
+
+  if (ext.rocketing) {
+    const ang = Math.atan2(ext.vy, ext.vx);
+    ctx.rotate(ang);
+
+    // Roaring white-cyan dry-powder jet plume shooting backward out of the nozzle!
+    const flicker = Math.sin(time * 55) * 6;
+    ctx.fillStyle = 'rgba(250, 248, 242, 0.92)';
+    ctx.strokeStyle = COLORS.black;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-14, 0);
+    ctx.lineTo(-54 - flicker, -14);
+    ctx.lineTo(-42 - flicker * 0.5, 0);
+    ctx.lineTo(-54 - flicker, 14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = COLORS.cyan;
+    ctx.beginPath();
+    ctx.moveTo(-14, 0);
+    ctx.lineTo(-34 - flicker * 0.4, -7);
+    ctx.lineTo(-34 - flicker * 0.4, 7);
+    ctx.closePath();
+    ctx.fill();
+
+    // Horizontal red rocket canister body!
+    ctx.fillStyle = '#E63946';
+    ctx.strokeStyle = COLORS.black;
+    ctx.lineWidth = 2.8;
+    ctx.fillRect(-13, -9, 28, 18);
+    ctx.strokeRect(-13, -9, 28, 18);
+    ctx.fillStyle = COLORS.yellow;
+    ctx.fillRect(-4, -9, 9, 18);
+    ctx.strokeRect(-4, -9, 9, 18);
+    // Brass valve & nose cap
+    ctx.fillStyle = '#181C24';
+    ctx.fillRect(-19, -5, 6, 10);
+    ctx.strokeRect(-19, -5, 6, 10);
+    // Pure-white anime speed highlight
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(-10, -6.5, 22, 3);
+  } else {
+    // Upright iconic Japanese railway red fire extinguisher canister (`消火器`)!
+    const wobble = ext.hitFlashTimer > 0 ? Math.sin(time * 60) * 0.14 : 0;
+    ctx.rotate(wobble);
+
+    // Tall red steel cylinder
+    ctx.fillStyle = ext.hitFlashTimer > 0 ? COLORS.yellow : '#E63946';
+    ctx.strokeStyle = COLORS.black;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(-9.5, 2);
+    ctx.lineTo(-9.5, -24);
+    ctx.quadraticCurveTo(-9.5, -31, 0, -31);
+    ctx.quadraticCurveTo(9.5, -31, 9.5, -24);
+    ctx.lineTo(9.5, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Crisp white specular highlight on right flank
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.fillRect(4, -24, 3, 22);
+
+    // Yellow-white railway inspection label band (`消火`)
+    ctx.fillStyle = '#FAF8F2';
+    ctx.fillRect(-9.5, -18, 19, 11);
+    ctx.strokeRect(-9.5, -18, 19, 11);
+    ctx.fillStyle = COLORS.yellow;
+    ctx.fillRect(-8.5, -17, 17, 3.5);
+    ctx.fillStyle = '#090A0D';
+    ctx.font = '900 7.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('消火', 0, -8.5);
+
+    // Top black trigger valve + squeeze lever + curved black hose
+    ctx.fillStyle = '#181C24';
+    ctx.fillRect(-4, -36, 8, 6);
+    ctx.strokeRect(-4, -36, 8, 6);
+    ctx.beginPath();
+    ctx.moveTo(2, -35);
+    ctx.lineTo(13, -39);
+    ctx.lineTo(12, -34);
+    ctx.lineTo(3, -32);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Side rubber hose & nozzle horn
+    ctx.strokeStyle = COLORS.black;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-4, -34);
+    ctx.quadraticCurveTo(-15, -31, -13, -12);
+    ctx.stroke();
+    ctx.fillStyle = '#181C24';
+    ctx.fillRect(-16, -13, 6, 7);
+    ctx.strokeRect(-16, -13, 6, 7);
   }
 
   ctx.restore();
@@ -2775,7 +4282,14 @@ function drawTaperedJacket(ctx, shoulderW, waistW, height, baseColor, highlightC
   const ww = waistW * 0.5;
   const hh = height * 0.5;
 
-  ctx.fillStyle = baseColor;
+  // FILM-NEGATIVE SUIT INVERSION ON SHINJUKU NIGHT BRANCH (real inverted white/silver suit instead of ghostly rim arch!)
+  const invertDark = renderNightNegative && isDarkHexColor(baseColor);
+  const actualBase = invertDark ? '#F2EFE6' : baseColor;
+  const actualHighlight = invertDark ? '#FFFFFF' : highlightColor;
+  const actualRim = invertDark ? '#090A0D' : rimColor;
+  const contourCol = renderNightNegative ? (invertDark ? '#090A0D' : '#FAF8F2') : '#090A0D';
+
+  ctx.fillStyle = actualBase;
   ctx.beginPath();
   ctx.moveTo(-sw, -hh + 3);
   ctx.lineTo(-sw + 4, -hh);
@@ -2786,8 +4300,8 @@ function drawTaperedJacket(ctx, shoulderW, waistW, height, baseColor, highlightC
   ctx.closePath();
   ctx.fill();
 
-  if (highlightColor) {
-    ctx.fillStyle = highlightColor;
+  if (actualHighlight) {
+    ctx.fillStyle = actualHighlight;
     ctx.beginPath();
     ctx.moveTo(1, -hh);
     ctx.lineTo(sw - 4, -hh);
@@ -2799,7 +4313,7 @@ function drawTaperedJacket(ctx, shoulderW, waistW, height, baseColor, highlightC
   }
 
   // Sharp manga shadow-edge ink wedge on left side (adds depth & hand-inked beta contrast!)
-  ctx.fillStyle = 'rgba(9, 10, 13, 0.28)';
+  ctx.fillStyle = invertDark ? 'rgba(9, 10, 13, 0.22)' : 'rgba(9, 10, 13, 0.28)';
   ctx.beginPath();
   ctx.moveTo(-sw, -hh + 3);
   ctx.lineTo(-sw + 6, -hh);
@@ -2808,9 +4322,9 @@ function drawTaperedJacket(ctx, shoulderW, waistW, height, baseColor, highlightC
   ctx.closePath();
   ctx.fill();
 
-  // Razor-sharp pure-white manga rim cut (ホワイト抜き) along sunlit right shoulder/side!
-  if (rimColor) {
-    ctx.strokeStyle = rimColor;
+  // Razor-sharp manga rim cut along sunlit right shoulder/side!
+  if (actualRim) {
+    ctx.strokeStyle = actualRim;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.moveTo(sw - 4, -hh + 1.5);
@@ -2820,7 +4334,7 @@ function drawTaperedJacket(ctx, shoulderW, waistW, height, baseColor, highlightC
   }
 
   // HEAVY 3.6px Outer G-Pen Manga Silhouette Contour (outer thick, inner fine!)
-  ctx.strokeStyle = '#090A0D';
+  ctx.strokeStyle = contourCol;
   ctx.lineWidth = 3.6;
   ctx.lineJoin = 'miter';
   ctx.beginPath();
@@ -2838,6 +4352,9 @@ function drawTaperedJacket(ctx, shoulderW, waistW, height, baseColor, highlightC
 function drawAnimeHead(ctx, cx, cy, r, skinColor, hairColor, rimColor = '#FFFFFF') {
   ctx.save();
   ctx.translate(cx, cy);
+  const invertHair = renderNightNegative && isDarkHexColor(hairColor);
+  const actualHair = invertHair ? '#EAE6DC' : hairColor;
+  const actualRim = invertHair ? '#090A0D' : rimColor;
   ctx.strokeStyle = '#090A0D';
   ctx.lineWidth = 3.1;
   ctx.lineJoin = 'miter';
@@ -2854,9 +4371,9 @@ function drawAnimeHead(ctx, cx, cy, r, skinColor, hairColor, rimColor = '#FFFFFF
   ctx.fill();
   ctx.stroke();
 
-  // Sharp spiky jet-black Shonen Jump hair silhouette + crisp white anime shine slash!
-  if (hairColor) {
-    ctx.fillStyle = hairColor;
+  // Sharp spiky Shonen Jump hair silhouette (flips to crisp silver-white negative hair on night branch!)
+  if (actualHair) {
+    ctx.fillStyle = actualHair;
     ctx.beginPath();
     ctx.moveTo(-r * 1.12, -r * 0.08);
     ctx.lineTo(-r * 0.95, -r * 1.02);
@@ -2867,8 +4384,8 @@ function drawAnimeHead(ctx, cx, cy, r, skinColor, hairColor, rimColor = '#FFFFFF
     ctx.lineTo(-r * 0.35, -r * 0.08);
     ctx.closePath();
     ctx.fill();
-    if (rimColor) {
-      ctx.strokeStyle = rimColor;
+    if (actualRim) {
+      ctx.strokeStyle = actualRim;
       ctx.lineWidth = 2.0;
       ctx.beginPath();
       ctx.moveTo(-r * 0.3, -r * 0.86);
@@ -2883,17 +4400,19 @@ function drawAnimeHead(ctx, cx, cy, r, skinColor, hairColor, rimColor = '#FFFFFF
   ctx.restore();
 }
 
-// Layer 2 helper: Tapered anime trousers & angled boots (replaces rectangle stick legs!)
+// Layer 2 helper: Tapered anime trousers & angled boots (flips cleanly to film-negative white trousers on night branch!)
 function drawUprightLegs(ctx, phase, speedRatio, pantsColor = '#182136', shoeColor = '#0A0D14', scale = 1) {
   const amp = Math.min(1, speedRatio) * 7.5 * scale;
   const s = Math.sin(phase) * amp;
   const liftL = Math.max(0, Math.cos(phase)) * Math.min(1, speedRatio) * 4 * scale;
   const liftR = Math.max(0, -Math.cos(phase)) * Math.min(1, speedRatio) * 4 * scale;
+  const actualPants = renderNightNegative && isDarkHexColor(pantsColor) ? '#E6E4DC' : pantsColor;
+  const actualShoe = renderNightNegative && isDarkHexColor(shoeColor) ? '#B9C0D2' : shoeColor;
 
   function drawOneLeg(hipX, footX, lift) {
     ctx.strokeStyle = COLORS.black;
     ctx.lineWidth = 2.2;
-    ctx.fillStyle = pantsColor;
+    ctx.fillStyle = actualPants;
     ctx.beginPath();
     ctx.moveTo(hipX - 4 * scale, -13 * scale);
     ctx.lineTo(hipX + 4 * scale, -13 * scale);
@@ -2904,7 +4423,7 @@ function drawUprightLegs(ctx, phase, speedRatio, pantsColor = '#182136', shoeCol
     ctx.stroke();
 
     // Pointed angled boot
-    ctx.fillStyle = shoeColor;
+    ctx.fillStyle = actualShoe;
     ctx.beginPath();
     ctx.moveTo(footX - 3.4 * scale, -4 * scale - lift);
     ctx.lineTo(footX + 4.5 * scale, -4 * scale - lift);
@@ -2971,7 +4490,7 @@ function drawInkHatching(ctx, x, y, w, h, step = 4.5, color = 'rgba(9, 10, 13, 0
 }
 
 // Helper: 3/4 Upright Shonen Jump B&W Manga Paper-Doll Enemy Renderer (NO egg oval!)
-function drawEnemy(ctx, e, time, isGrabPreview, vfx) {
+function drawEnemy(ctx, e, time, isGrabPreview, vfx, nightMode = false) {
   const drawY = e.y - e.z;
   const stridePhase = (vfx && vfx.stridePhases.get(e.id)) || 0;
   const speedRatio = clamp(Math.hypot(e.vx, e.vy) / 110, 0, 1.25);
@@ -2979,12 +4498,30 @@ function drawEnemy(ctx, e, time, isGrabPreview, vfx) {
   const faceX = e.facingX < -0.05 ? -1 : 1;
   const bob = e.launched || e.grabbed ? 0 : Math.abs(Math.sin(stridePhase)) * Math.min(1, speedRatio) * 4.2;
 
-  // Layer 1: Sharp angled manga ground ink shadow (cleanly grounds the character, ZERO oval wrapper!)
+  // Layer 1: Ground shadow (Daylight: sharp ink cast shadow; Sin City Night Branch: razor-sharp White/Magenta Noir Ground Ring!)
   const shadowScale = clamp(1 - e.z / 260, 0.48, 1);
-  ctx.fillStyle = 'rgba(9, 10, 13, 0.30)';
-  ctx.beginPath();
-  ctx.ellipse(e.x + 4, e.y + 4, e.r * 1.08 * shadowScale, e.r * 0.4 * shadowScale, 0, 0, Math.PI * 2);
-  ctx.fill();
+  if (nightMode) {
+    const ringCol =
+      e.aiState === 'windup' || e.aiState === 'attack'
+        ? COLORS.magenta
+        : e.stunTimer > 0
+        ? COLORS.cyan
+        : 'rgba(250, 248, 242, 0.88)';
+    ctx.save();
+    ctx.fillStyle = 'rgba(250, 248, 242, 0.08)';
+    ctx.strokeStyle = ringCol;
+    ctx.lineWidth = e.isBoss ? 3.2 : 2.3;
+    ctx.beginPath();
+    ctx.ellipse(e.x, e.y + 3, e.r * 1.12 * shadowScale, e.r * 0.46 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  } else {
+    ctx.fillStyle = 'rgba(9, 10, 13, 0.30)';
+    ctx.beginPath();
+    ctx.ellipse(e.x + 4, e.y + 4, e.r * 1.08 * shadowScale, e.r * 0.4 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Grabbable highlight ring on ground when stunned
   if (e.stunTimer > 0 && !e.grabbed) {
@@ -3504,6 +5041,122 @@ function drawEnemy(ctx, e, time, isGrabPreview, vfx) {
     ctx.fillStyle = COLORS.yellow;
     ctx.fillRect(-13, -63, 30, 7.5);
     ctx.strokeRect(-13, -63, 30, 7.5);
+    ctx.restore();
+  } else if (e.isChampagneBoss) {
+    // SHINJUKU FINALE BOSS 4 (歌舞伎町 · 香槟塔夜王): White-Gold Tuxedo + Towering Pompadour + Physical 1..4 Tier Champagne Tower!
+    headTopY = -80;
+    const sway = Math.sin(time * 9) * 0.08;
+    if (e.bossPhase === 2) {
+      const pulse = Math.sin(time * 22) * 5;
+      ctx.save();
+      ctx.strokeStyle = COLORS.magenta;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 5, e.r + 16 + pulse, (e.r + 16 + pulse) * 0.44, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = COLORS.yellow;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 5, e.r + 10 - pulse * 0.5, (e.r + 10 - pulse * 0.5) * 0.44, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.rotate(sway);
+    ctx.scale(faceX, 1);
+    drawUprightLegs(ctx, stridePhase, speedRatio, '#FAF8F2', '#090A0D', 1.25);
+
+    ctx.save();
+    ctx.translate(-6, -34);
+    drawTaperedJacket(
+      ctx,
+      44,
+      28,
+      36,
+      flash ? COLORS.yellow : '#FAF8F2',
+      flash ? null : '#FFFFFF',
+      COLORS.yellow
+    );
+    ctx.fillStyle = '#090A0D';
+    ctx.beginPath();
+    ctx.moveTo(-10, -17);
+    ctx.lineTo(10, -17);
+    ctx.lineTo(0, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = COLORS.yellow;
+    ctx.fillRect(-13, -17, 5, 22);
+    ctx.fillRect(8, -17, 5, 22);
+    ctx.fillStyle = COLORS.magenta;
+    ctx.beginPath();
+    ctx.arc(-11, -5, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    drawAnimeHead(ctx, -4, -60, 13.5, flash ? COLORS.white : '#FAF7EE', '#090A0D', COLORS.yellow);
+    ctx.fillStyle = '#090A0D';
+    ctx.strokeStyle = COLORS.yellow;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-18, -64);
+    ctx.quadraticCurveTo(-14, -84, 14, -78);
+    ctx.quadraticCurveTo(22, -68, 10, -61);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = COLORS.cyan;
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 2.2;
+    ctx.fillRect(-2, -63, 15, 6);
+    ctx.strokeRect(-2, -63, 15, 6);
+
+    // PHYSICAL DESTRUCTIBLE CHAMPAGNE TOWER TROLLEY IN FRONT (each visual tier = 3 armor points!)
+    const tiers = Math.min(4, Math.max(0, Math.ceil((e.armor || 0) / 3)));
+    ctx.save();
+    ctx.translate(22, -6);
+    ctx.fillStyle = '#090A0D';
+    ctx.strokeStyle = COLORS.yellow;
+    ctx.lineWidth = 2.4;
+    ctx.fillRect(-16, -6, 32, 8);
+    ctx.strokeRect(-16, -6, 32, 8);
+    for (let row = 0; row < tiers; row++) {
+      const glasses = tiers - row;
+      const gy = -14 - row * 11;
+      for (let g = 0; g < glasses; g++) {
+        const gx = (g - (glasses - 1) * 0.5) * 10;
+        ctx.fillStyle = flash ? '#FFFFFF' : COLORS.yellow;
+        ctx.strokeStyle = '#090A0D';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(gx - 4.5, gy - 5);
+        ctx.lineTo(gx + 4.5, gy - 5);
+        ctx.lineTo(gx + 2.5, gy + 3);
+        ctx.lineTo(gx - 2.5, gy + 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    if (tiers > 0) {
+      const sparkY = -20 - tiers * 11 + Math.sin(time * 18) * 2;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = COLORS.magenta;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, sparkY - 6);
+      ctx.lineTo(2, sparkY - 2);
+      ctx.lineTo(6, sparkY);
+      ctx.lineTo(2, sparkY + 2);
+      ctx.lineTo(0, sparkY + 6);
+      ctx.lineTo(-2, sparkY + 2);
+      ctx.lineTo(-6, sparkY);
+      ctx.lineTo(-2, sparkY - 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
     ctx.restore();
   } else if (e.isBoss) {
     // FINALE BOSS REDESIGN (暴走 · 黄金周返乡巨汉): Grounded Baki/JJK Shonen Manga Powerhouse Hauling an Absurd Luggage Mountain!
@@ -4136,6 +5789,307 @@ function drawEnemy(ctx, e, time, isGrabPreview, vfx) {
     ctx.fillRect(-3, -2, 7, 3);
     ctx.restore();
     ctx.restore();
+  } else if (e.kind === 'megaphone_caller') {
+    // MEGAPHONE CALLER (大喇叭催车党): High-Priority Backline Support w/ Red-White Hachimaki + Oversized Yellow Megaphone!
+    headTopY = -58;
+    ctx.save();
+    ctx.scale(faceX, 1);
+    drawUprightLegs(ctx, stridePhase, speedRatio, '#1C2230', '#090A0D', 0.96);
+
+    // Sharp navy-gold salaryman blazer leaning slightly back as he shouts!
+    ctx.save();
+    ctx.translate(-1, -22);
+    ctx.rotate(e.aiState === 'windup' ? -0.14 : 0.04);
+    drawTaperedJacket(
+      ctx,
+      26,
+      20,
+      23,
+      e.dying ? COLORS.cyan : flash ? COLORS.white : '#1E2A42',
+      flash || e.dying ? null : '#314468',
+      COLORS.yellow
+    );
+    if (!flash && !e.dying) {
+      // Bright yellow shirt tie & white collar
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(-4, -11);
+      ctx.lineTo(5, -11);
+      ctx.lineTo(1, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = COLORS.yellow;
+      ctx.fillRect(-1.5, -8, 4, 15);
+    }
+    ctx.restore();
+
+    // Head + iconic white-red Japanese rally headband (`鉢巻`) with fluttering tails!
+    drawAnimeHead(ctx, 0, -39, 9.8, flash ? COLORS.white : '#FAF7EE', '#111318');
+    if (!flash && !e.dying) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = COLORS.black;
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(-10, -45, 20, 4.5);
+      ctx.strokeRect(-10, -45, 20, 4.5);
+      ctx.fillStyle = COLORS.magenta;
+      ctx.fillRect(-2, -45, 6, 4.5);
+      // Fluttering headband tails behind head
+      const tailWave = Math.sin(time * 18) * 3;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(-10, -44);
+      ctx.lineTo(-22, -47 + tailWave);
+      ctx.lineTo(-20, -41 + tailWave);
+      ctx.lineTo(-10, -41);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // SIGNATURE PROP: Oversized 1.35x Yellow-Black Railway Megaphone (`メガホン`) held forward!
+    const shoutLift = e.aiState === 'windup' ? -4 : 0;
+    const shoutScale = e.aiState === 'windup' ? 1.12 + Math.sin(time * 36) * 0.08 : 1;
+    ctx.save();
+    ctx.translate(10, -34 + shoutLift);
+    ctx.scale(shoutScale, shoutScale);
+    ctx.fillStyle = flash ? COLORS.white : COLORS.yellow;
+    ctx.strokeStyle = COLORS.black;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-2, -4);
+    ctx.lineTo(19, -12);
+    ctx.lineTo(19, 10);
+    ctx.lineTo(-2, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Red rim & pistol grip handle
+    ctx.fillStyle = COLORS.magenta;
+    ctx.fillRect(15, -12, 4, 22);
+    ctx.strokeRect(15, -12, 4, 22);
+    ctx.fillStyle = '#181C24';
+    ctx.fillRect(0, 3, 5, 9);
+    ctx.strokeRect(0, 3, 5, 9);
+
+    // Animated comic soundwave arcs blasting out of megaphone during windup!
+    if (e.aiState === 'windup') {
+      ctx.strokeStyle = COLORS.yellow;
+      ctx.lineWidth = 2.6;
+      for (let k = 0; k < 2; k++) {
+        const rr = 9 + k * 7 + ((time * 45) % 6);
+        ctx.beginPath();
+        ctx.arc(20, -1, rr, -0.65, 0.65);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    ctx.restore();
+  } else if (e.kind === 'linked_drunks') {
+    // LINKED DRUNKS (醉酒勾肩双人组): Twin arm-locked drunken salarymen dealing 2x damage -> Heavy turns into x2 Brawl-Ball!
+    headTopY = -56;
+    ctx.save();
+    ctx.scale(faceX, 1);
+    const sway = Math.sin(time * 7 + e.id) * 0.1;
+    ctx.rotate(sway);
+    const offsets = [-10, 10];
+    for (let k = 0; k < 2; k++) {
+      const ox = offsets[k];
+      ctx.save();
+      ctx.translate(ox, 0);
+      drawUprightLegs(ctx, stridePhase + k * 1.4, speedRatio, '#222634', '#090A0D', 0.88);
+      ctx.save();
+      ctx.translate(0, -21);
+      drawTaperedJacket(
+        ctx,
+        22,
+        17,
+        22,
+        e.dying ? COLORS.cyan : flash ? COLORS.white : k === 0 ? '#313748' : '#4A3042',
+        null,
+        COLORS.magenta
+      );
+      ctx.fillStyle = k === 0 ? COLORS.magenta : COLORS.yellow;
+      ctx.fillRect(-2, -9, 4, 14);
+      ctx.restore();
+      drawAnimeHead(ctx, 0, -37, 8.8, flash ? COLORS.white : '#FAF7EE', '#111318');
+      if (!flash && !e.dying) {
+        ctx.fillStyle = 'rgba(255, 46, 99, 0.58)';
+        ctx.fillRect(-4, -35, 8, 3);
+      }
+      ctx.restore();
+    }
+    ctx.fillStyle = COLORS.magenta;
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 2.4;
+    ctx.fillRect(-13, -30, 26, 6);
+    ctx.strokeRect(-13, -30, 26, 6);
+    ctx.restore();
+  } else if (e.kind === 'flash_streamer') {
+    // FLASH STREAMER (站台打卡闪光党): Streetwear Hoodie + Tall Selfie Stick + Glowing Cyan Ring-Light!
+    headTopY = -62;
+    ctx.save();
+    ctx.scale(faceX, 1);
+    drawUprightLegs(ctx, stridePhase, speedRatio, '#1A1E2B', '#090A0D', 0.94);
+    ctx.save();
+    ctx.translate(0, -22);
+    drawTaperedJacket(
+      ctx,
+      25,
+      19,
+      23,
+      e.dying ? COLORS.cyan : flash ? COLORS.white : '#1E2538',
+      flash || e.dying ? null : '#2E3B59',
+      COLORS.cyan
+    );
+    ctx.fillStyle = COLORS.magenta;
+    ctx.fillRect(-8, -5, 16, 4);
+    ctx.restore();
+    drawAnimeHead(ctx, 1, -38, 9.5, flash ? COLORS.white : '#FAF7EE', '#111318', COLORS.cyan);
+    const lift = e.aiState === 'windup' ? -5 : 0;
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(6, -24);
+    ctx.lineTo(22, -46 + lift);
+    ctx.stroke();
+    ctx.fillStyle = e.aiState === 'windup' ? COLORS.yellow : '#FFFFFF';
+    ctx.strokeStyle = e.aiState === 'windup' ? COLORS.magenta : COLORS.cyan;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(23, -49 + lift, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(20, -52 + lift, 6, 7);
+    ctx.restore();
+  } else if (e.kind === 'grumpy_ojisan') {
+    // GRUMPY OJISAN (红温怒鸣老登): Balding Crown + Throbbing Crimson Anger Vein 💢 + Raised Cane + Red-Hot Steam!
+    headTopY = -58;
+    ctx.save();
+    ctx.scale(faceX, 1);
+    drawUprightLegs(ctx, stridePhase, speedRatio, '#2E2A26', '#090A0D', 1.0);
+    if (e.ojisanEnraged) {
+      const pulse = Math.sin(time * 28) * 3;
+      ctx.strokeStyle = COLORS.magenta;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, e.r + 9 + pulse, (e.r + 9 + pulse) * 0.45, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.save();
+    ctx.translate(0, -23);
+    drawTaperedJacket(
+      ctx,
+      30,
+      25,
+      25,
+      e.dying ? COLORS.cyan : flash ? COLORS.white : e.ojisanEnraged ? '#8A2034' : '#574B40',
+      null,
+      e.ojisanEnraged ? COLORS.yellow : '#FFFFFF'
+    );
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(-4, -12, 8, 10);
+    ctx.fillStyle = COLORS.magenta;
+    ctx.fillRect(-2, -10, 4, 15);
+    ctx.restore();
+    drawAnimeHead(ctx, 1, -40, 10.6, e.ojisanEnraged ? '#FF9EB0' : flash ? COLORS.white : '#FAF7EE', null);
+    ctx.fillStyle = '#2B2D34';
+    ctx.fillRect(-10, -43, 4, 6);
+    ctx.fillRect(8, -43, 4, 6);
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(0, -43);
+    ctx.lineTo(9, -40);
+    ctx.stroke();
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(3, -35, 6, 4);
+    ctx.strokeStyle = COLORS.magenta;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-4, -49);
+    ctx.lineTo(-1, -46);
+    ctx.lineTo(-4, -43);
+    ctx.moveTo(3, -49);
+    ctx.lineTo(0, -46);
+    ctx.lineTo(3, -43);
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(11, -30);
+    ctx.rotate(e.aiState === 'windup' || e.ojisanEnraged ? -0.9 : 0.25);
+    ctx.fillStyle = e.ojisanEnraged ? COLORS.yellow : '#C88D48';
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 2.4;
+    ctx.fillRect(-3, -24, 6, 28);
+    ctx.strokeRect(-3, -24, 6, 28);
+    ctx.restore();
+    ctx.restore();
+  } else if (e.kind === 'shoulder_checker') {
+    // SHOULDER CHECKER (恶意撞肩怪人 · ぶつかり男): Dark Hunched Trenchcoat + Shady Cap + Sharp Yellow Shoulder-Ram Aura!
+    headTopY = -56;
+    ctx.save();
+    ctx.scale(faceX, 1);
+    drawUprightLegs(ctx, stridePhase * 1.2, speedRatio, '#141720', '#090A0D', 0.98);
+    ctx.save();
+    ctx.translate(2, -23);
+    ctx.rotate(e.aiState === 'attack' ? 0.34 : 0.16);
+    drawTaperedJacket(
+      ctx,
+      29,
+      22,
+      26,
+      e.dying ? COLORS.cyan : flash ? COLORS.white : '#181C28',
+      flash || e.dying ? null : '#2B3247',
+      COLORS.yellow
+    );
+    ctx.fillStyle = COLORS.yellow;
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(8, -14);
+    ctx.lineTo(19, -7);
+    ctx.lineTo(10, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    drawAnimeHead(ctx, 4, -39, 9.6, flash ? COLORS.white : '#EDE8DC', '#090A0D', COLORS.yellow);
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(-7, -48, 22, 6);
+    ctx.fillStyle = COLORS.yellow;
+    ctx.fillRect(6, -42, 6, 2.5);
+    ctx.restore();
+  } else if (e.kind === 'golden_dodger') {
+    // GOLDEN FARE-DODGER (终电黄金逃票客): Glittering Gold Suit + Panic Sweat + Floating Golden Ticket Crown!
+    headTopY = -62;
+    ctx.save();
+    // Glittering golden beacon aura under feet
+    ctx.strokeStyle = COLORS.yellow;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, e.r + 7 + Math.sin(time * 20) * 3, (e.r + 7) * 0.45, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.scale(faceX, 1);
+    drawUprightLegs(ctx, stridePhase * 1.4, speedRatio + 0.5, '#E8B800', '#090A0D', 1.0);
+    ctx.save();
+    ctx.translate(0, -22);
+    ctx.rotate(0.22);
+    drawTaperedJacket(ctx, 26, 18, 24, flash ? '#FFFFFF' : COLORS.yellow, '#FFF4A3', '#FFFFFF');
+    ctx.fillStyle = COLORS.magenta;
+    ctx.fillRect(1, -10, 4, 16);
+    ctx.restore();
+    drawAnimeHead(ctx, 3, -38, 10, '#FFFDF2', '#FFD21E', '#FFFFFF');
+    // Floating bobbing golden ticket icon above head
+    const tkY = -58 + Math.sin(time * 14) * 3;
+    ctx.fillStyle = COLORS.yellow;
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 2.2;
+    ctx.fillRect(-10, tkY, 20, 11);
+    ctx.strokeRect(-10, tkY, 20, 11);
+    ctx.fillStyle = COLORS.magenta;
+    ctx.fillRect(-10, tkY, 5, 11);
+    ctx.restore();
   } else {
     // PHONE WALKER (低头刷手机党): Slouched Manga Hoodie + Gloom Lines (|||) + Reflecting Glasses + Cyan Screen!
     headTopY = -52;
@@ -4216,6 +6170,24 @@ function drawEnemy(ctx, e, time, isGrabPreview, vfx) {
     ctx.restore();
   }
 
+  // Megaphone Caller Rally Buff visual indicator (flashing crimson-gold speed aura!)
+  if ((e.rallyBuffTimer || 0) > 0 && !e.dying) {
+    const pulse = Math.sin(time * 22) * 3;
+    ctx.strokeStyle = COLORS.yellow;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 2, e.r + 7 + pulse * 0.5, (e.r + 7 + pulse * 0.5) * 0.45, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = COLORS.yellow;
+    ctx.strokeStyle = COLORS.black;
+    ctx.lineWidth = 2;
+    ctx.font = '900 10px sans-serif';
+    ctx.textAlign = 'center';
+    const chevY = -44 + ((time * 28) % 10) * -1;
+    ctx.strokeText('▲', e.r + 6, chevY);
+    ctx.fillText('▲', e.r + 6, chevY);
+  }
+
   // Super Parry Bowling Ball glowing aura
   if (e.parried && e.launched) {
     ctx.strokeStyle = COLORS.yellow;
@@ -4262,6 +6234,25 @@ function drawEnemy(ctx, e, time, isGrabPreview, vfx) {
         ctx.strokeText('☂ 伞盾格挡 · 绕背或蓄力重推破防!', e.x, drawY + headTopY - 12);
         ctx.fillText('☂ 伞盾格挡 · 绕背或蓄力重推破防!', e.x, drawY + headTopY - 12);
       }
+    } else if (e.isChampagneBoss) {
+      if (e.armor <= 0) {
+        ctx.fillStyle = COLORS.cyan;
+        ctx.strokeStyle = COLORS.black;
+        ctx.lineWidth = 3;
+        ctx.font = '900 13.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeText('★ 香槟塔碎裂!! 推进左/右车门 ◀▶', e.x, drawY + headTopY - 14);
+        ctx.fillText('★ 香槟塔碎裂!! 推进左/右车门 ◀▶', e.x, drawY + headTopY - 14);
+      } else {
+        ctx.fillStyle = COLORS.yellow;
+        ctx.strokeStyle = COLORS.black;
+        ctx.lineWidth = 3;
+        ctx.font = '900 12px sans-serif';
+        ctx.textAlign = 'center';
+        const tierCnt = Math.ceil(e.armor / 3);
+        ctx.strokeText(`★ 香槟塔 ${tierCnt}层 (${e.armor}) · 重推/弹反破甲!`, e.x, drawY + headTopY - 12);
+        ctx.fillText(`★ 香槟塔 ${tierCnt}层 (${e.armor}) · 重推/弹反破甲!`, e.x, drawY + headTopY - 12);
+      }
     } else if (e.isMidBoss) {
       if (e.stunTimer > 0) {
         ctx.fillStyle = COLORS.cyan;
@@ -4290,10 +6281,10 @@ function drawEnemy(ctx, e, time, isGrabPreview, vfx) {
   const startX = e.x - totalW * 0.5;
   const pipY = drawY + headTopY - 11;
   for (let i = 0; i < e.maxHp; i++) {
-    ctx.fillStyle = i < e.hp ? COLORS.magenta : '#181E2E';
+    ctx.fillStyle = i < e.hp ? COLORS.magenta : nightMode ? '#2B3146' : '#181E2E';
     ctx.fillRect(startX + i * (pipW + pipGap), pipY, pipW, 4.5);
-    ctx.strokeStyle = COLORS.black;
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = nightMode ? '#FAF8F2' : COLORS.black;
+    ctx.lineWidth = nightMode ? 1.5 : 1.4;
     ctx.strokeRect(startX + i * (pipW + pipGap), pipY, pipW, 4.5);
   }
 
@@ -4351,12 +6342,25 @@ function drawStationAttendantStandee(ctx, p, time, state, vfx) {
   const hurt = p.hurtFlashTimer > 0;
   const fizzOn = p.demoOverdriveTimer > 0;
   const colorRush = Boolean(state && state.colorRushTimer > 0);
+  const nightMode = isNightBranch(state);
 
-  // Layer 1: Crisp manga cast ink shadow on concrete floor (ZERO egg wrapper!)
-  ctx.fillStyle = 'rgba(9, 10, 13, 0.36)';
-  ctx.beginPath();
-  ctx.ellipse(p.x + 4, p.y + 4, p.r * 1.16, p.r * 0.44, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Layer 1: Ground shadow (Daylight: cast ink shadow; Night Branch: clean subtle Cyan grounding ring!)
+  if (nightMode) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 209, 255, 0.12)';
+    ctx.strokeStyle = 'rgba(0, 209, 255, 0.78)';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + 3, p.r * 1.18, p.r * 0.44, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  } else {
+    ctx.fillStyle = 'rgba(9, 10, 13, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(p.x + 4, p.y + 4, p.r * 1.16, p.r * 0.44, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Blazing Promare neon ground energy ring ONLY during 200% Color Clash!
   if (colorRush) {
@@ -4369,13 +6373,13 @@ function drawStationAttendantStandee(ctx, p, time, state, vfx) {
     ctx.restore();
   }
 
-  // Layer 5: 4-point soft-physics lanyard (Pure Jet-Black Manga Ink normally -> Blazing Promare Neon in Color Clash!)
+  // Layer 5: 4-point soft-physics lanyard (Jet-Black normally -> Pure Snow-White Film-Negative on Night Branch -> Promare Neon in Color Clash!)
   if (vfx && vfx.playerRibbon.length > 1) {
     drawSoftRibbon(
       ctx,
       vfx.playerRibbon,
-      colorRush ? COLORS.cyan : '#090A0D',
-      colorRush ? COLORS.magenta : COLORS.yellow,
+      colorRush ? COLORS.cyan : nightMode ? '#FAF8F2' : '#090A0D',
+      colorRush ? COLORS.magenta : nightMode ? COLORS.cyan : COLORS.yellow,
       colorRush ? 7.5 : 6
     );
   }
@@ -4401,9 +6405,9 @@ function drawStationAttendantStandee(ctx, p, time, state, vfx) {
   ctx.save();
   ctx.scale(faceX, 1);
 
-  // Dynamic fluttering split black railway coat tail behind legs (classic Shonen Jump silhouette!)
+  // Dynamic fluttering split railway coat tail (Jet-Black in daylight -> Crisp Film-Negative White Coat on Shinjuku Night Branch!)
   const coatFlap = Math.sin(time * 16 + stridePhase) * (3 + speedRatio * 4.5);
-  ctx.fillStyle = hurt ? COLORS.magenta : colorRush ? '#121D3A' : '#111319';
+  ctx.fillStyle = hurt ? COLORS.magenta : colorRush ? '#121D3A' : nightMode ? '#F2EFE6' : '#111319';
   ctx.strokeStyle = colorRush ? COLORS.cyan : COLORS.black;
   ctx.lineWidth = 2.4;
   ctx.beginPath();
@@ -4415,18 +6419,18 @@ function drawStationAttendantStandee(ctx, p, time, state, vfx) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  // Crisp white manga fold highlight line on coat tail
-  ctx.strokeStyle = colorRush ? COLORS.yellow : 'rgba(255, 255, 255, 0.72)';
+  // Crisp manga fold highlight line on coat tail
+  ctx.strokeStyle = colorRush ? COLORS.yellow : nightMode ? 'rgba(9, 10, 13, 0.55)' : 'rgba(255, 255, 255, 0.72)';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.moveTo(-9, -14);
   ctx.lineTo(-15 - speedRatio * 3, -3 + coatFlap * 0.35);
   ctx.stroke();
 
-  // Layer 2: Stark ink-black railway trousers & pointed shoes
+  // Layer 2: Stark ink-black railway trousers (auto-flips to film-negative white trousers on Night Branch!)
   drawUprightLegs(ctx, stridePhase, speedRatio, '#171920', '#07080B', 1.06);
 
-  // Layer 3: BLEACH-STYLE PITCH-BLACK BETA COAT (#090A0D) + RAZOR WHITE FOLD CUTS + GOLD EPAULETS!
+  // Layer 3: Railway coat (auto-flips to Film-Negative Snow-White Uniform on Night Branch via drawTaperedJacket!)
   ctx.save();
   ctx.translate(0, -23);
   drawTaperedJacket(
@@ -4438,8 +6442,8 @@ function drawStationAttendantStandee(ctx, p, time, state, vfx) {
     hurt ? null : colorRush ? '#204999' : '#181B22',
     colorRush ? COLORS.cyan : '#FFFFFF'
   );
-  // Razor-sharp pure-white manga fold highlight cuts (ホワイト抜き) slashing across pitch-black coat!
-  ctx.strokeStyle = colorRush ? COLORS.yellow : '#FFFFFF';
+  // Razor-sharp manga fold highlight cuts slashing across coat!
+  ctx.strokeStyle = colorRush ? COLORS.yellow : nightMode ? '#090A0D' : '#FFFFFF';
   ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.moveTo(-12, -8);
@@ -4448,11 +6452,11 @@ function drawStationAttendantStandee(ctx, p, time, state, vfx) {
   ctx.moveTo(11, -6);
   ctx.lineTo(6, 7);
   ctx.stroke();
-  // Shoulder epaulets + popped white collar + sharp tie + double-breasted gold buttons
+  // Shoulder epaulets + popped collar (flips to jet-black collar on white negative coat!) + sharp cyan tie
   ctx.fillStyle = COLORS.yellow;
   ctx.fillRect(-14, -13, 6, 3);
   ctx.fillRect(8, -13, 6, 3);
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = nightMode && !colorRush ? '#090A0D' : '#FFFFFF';
   ctx.beginPath();
   ctx.moveTo(-6, -13);
   ctx.lineTo(9, -13);
@@ -4718,6 +6722,26 @@ function drawPlayer(ctx, p, time, state, vfx) {
     ctx.restore();
   }
 
+  // Diegetic micro segmented HP bar right beneath player feet whenever damaged (eyes never leave combat!)
+  if (p.hp < p.maxHp || p.hurtFlashTimer > 0) {
+    const segW = 6;
+    const segGap = 1.5;
+    const totalW = p.maxHp * segW + (p.maxHp - 1) * segGap;
+    const sx0 = p.x - totalW * 0.5;
+    const sy0 = p.y + 13;
+    const lowDanger = p.hp <= 2 && Math.floor(time * 12) % 2 === 0;
+    const fillCol =
+      p.hp <= 2 ? (lowDanger ? '#FFFFFF' : COLORS.magenta) : p.hp === 3 ? COLORS.yellow : '#2EE58D';
+    ctx.save();
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(sx0 - 2, sy0 - 2, totalW + 4, 9);
+    for (let i = 0; i < p.maxHp; i++) {
+      ctx.fillStyle = i < p.hp ? fillCol : '#252B38';
+      ctx.fillRect(sx0 + i * (segW + segGap), sy0, segW, 5);
+    }
+    ctx.restore();
+  }
+
   // Hold remaining timer bar under player while carrying a passenger
   if (p.action === 'grab_hold') {
     const ratio = clamp(p.grabHoldTimer / T.GRAB_HOLD_MAX_SEC, 0, 1);
@@ -4926,8 +6950,20 @@ function drawShunpoPrompt(ctx, state, pointer) {
 
   const ty = target.y - target.z - 22;
   const elapsed = p.shunpoElapsed;
-  const jStart = state.perks && state.perks.has('shunpo_chain') ? T.SHUNPO_CHAIN_START : T.SHUNPO_JUST_START;
-  const jEnd = state.perks && state.perks.has('shunpo_chain') ? T.SHUNPO_CHAIN_END : T.SHUNPO_JUST_END;
+  let jStart = state.perks && state.perks.has('shunpo_chain') ? T.SHUNPO_CHAIN_START : T.SHUNPO_JUST_START;
+  let jEnd = state.perks && state.perks.has('shunpo_chain') ? T.SHUNPO_CHAIN_END : T.SHUNPO_JUST_END;
+  if (
+    state.hardMode &&
+    state.mode !== 'tutorial' &&
+    state.mode !== 'sandbox' &&
+    state.hardPacts &&
+    state.hardPacts.has('narrow_window')
+  ) {
+    const mid = (jStart + jEnd) * 0.5;
+    const half = (jEnd - jStart) * 0.375;
+    jStart = mid - half;
+    jEnd = mid + half;
+  }
   const inSweetSpot = elapsed >= jStart && elapsed <= jEnd;
   const ratio = clamp(elapsed / jEnd, 0, 1);
 
@@ -5821,10 +7857,60 @@ function drawStationAtmosphere(ctx, state, foreground) {
       }
       ctx.stroke();
     }
+    // Live telegraphed Rain Slick lightning strike zones on the platform!
+    if (state.lightningStrikes && state.lightningStrikes.length > 0) {
+      for (let i = 0; i < state.lightningStrikes.length; i++) {
+        const ls = state.lightningStrikes[i];
+        const prog = 1 - clamp(ls.timer / ls.duration, 0, 1);
+        ctx.save();
+        ctx.fillStyle = prog > 0.72 ? 'rgba(0, 209, 255, 0.34)' : 'rgba(0, 209, 255, 0.16)';
+        ctx.beginPath();
+        ctx.arc(ls.x, ls.y, ls.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = prog > 0.72 ? COLORS.yellow : COLORS.cyan;
+        ctx.lineWidth = prog > 0.72 ? 4 : 2.5;
+        ctx.beginPath();
+        ctx.arc(ls.x, ls.y, ls.r, 0, Math.PI * 2);
+        ctx.stroke();
+        // Contracting inner charge circle
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(ls.x, ls.y, Math.max(6, ls.r * (1 - prog)), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = prog > 0.72 ? COLORS.yellow : COLORS.cyan;
+        ctx.font = '900 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('⚡ 落雷', ls.x, ls.y + 5);
+        ctx.restore();
+      }
+    }
     if (state.anomalyId === 'blackout_surge') {
-      const flicker = Math.sin(state.time * 28) > 0.72 ? 0.24 : 0.14;
-      ctx.fillStyle = `rgba(9, 10, 13, ${flicker.toFixed(3)})`;
-      ctx.fillRect(x0, y0, w, h);
+      if (state.blackoutTimer > 0) {
+        // Dramatic station blackout! Darken platform with radial flashlight spotlight around player + glowing red eyes on winding-up enemies!
+        const p = state.player;
+        const grad = ctx.createRadialGradient(p.x, p.y - 12, 45, p.x, p.y - 12, 210);
+        grad.addColorStop(0, 'rgba(9, 10, 13, 0.04)');
+        grad.addColorStop(0.6, 'rgba(9, 10, 13, 0.52)');
+        grad.addColorStop(1, 'rgba(9, 10, 13, 0.76)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(x0, y0, w, h);
+
+        // Glowing crimson alert rings on attacking/winding-up enemies so Parry timing stays crystal-clear in the dark!
+        for (let i = 0; i < state.enemies.length; i++) {
+          const en = state.enemies[i];
+          if (!en.alive || (en.aiState !== 'windup' && en.aiState !== 'attack')) continue;
+          ctx.strokeStyle = en.aiState === 'attack' ? COLORS.yellow : COLORS.magenta;
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(en.x, en.y - 14, en.r + 10, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else {
+        const flicker = Math.sin(state.time * 28) > 0.78 ? 0.16 : 0.06;
+        ctx.fillStyle = `rgba(9, 10, 13, ${flicker.toFixed(3)})`;
+        ctx.fillRect(x0, y0, w, h);
+      }
     }
     if (state.expressState === 'passing') {
       // Dramatic horizontal suction wind ink streaks blowing toward the rushing Express train!
@@ -5955,16 +8041,32 @@ function drawBossCutin(ctx, cutin) {
   const progress = 1 - clamp(cutin.timer / cutin.duration, 0, 1);
   const accent = cutin.isUmbrellaBoss
     ? COLORS.cyan
+    : cutin.isChampagneBoss
+    ? COLORS.yellow
     : cutin.isMidBoss
     ? COLORS.yellow
     : COLORS.magenta;
   const subAccent = cutin.isUmbrellaBoss
     ? COLORS.yellow
+    : cutin.isChampagneBoss
+    ? COLORS.magenta
     : cutin.isMidBoss
     ? COLORS.magenta
     : COLORS.cyan;
-  const kanjiBg = cutin.isUmbrellaBoss ? '傘' : cutin.isMidBoss ? '酔' : '荷';
-  const stampText = cutin.isUmbrellaBoss ? '居合' : cutin.isMidBoss ? '泥酔' : '特級';
+  const kanjiBg = cutin.isUmbrellaBoss
+    ? '傘'
+    : cutin.isChampagneBoss
+    ? '酒'
+    : cutin.isMidBoss
+    ? '酔'
+    : '荷';
+  const stampText = cutin.isUmbrellaBoss
+    ? '居合'
+    : cutin.isChampagneBoss
+    ? '一番'
+    : cutin.isMidBoss
+    ? '泥酔'
+    : '特級';
 
   const enterT = clamp(progress / 0.16, 0, 1);
   const exitT = progress > 0.85 ? (progress - 0.85) / 0.15 : 0;
@@ -6028,7 +8130,13 @@ function drawBossCutin(ctx, cutin) {
 
   // OVERSIZED 破框 (Border-Breaking!) Boss Portrait Frame on Left with Sakuga Zoom Drift!
   const zoom = 1.0 + progress * 0.09;
-  const bossArtKey = cutin.isUmbrellaBoss ? 'umbrella' : cutin.isMidBoss ? 'chief' : 'giant';
+  const bossArtKey = cutin.isUmbrellaBoss
+    ? 'umbrella'
+    : cutin.isChampagneBoss
+    ? 'champagne'
+    : cutin.isMidBoss
+    ? 'chief'
+    : 'giant';
   const bossArt = CUTIN_IMAGES[bossArtKey];
   ctx.save();
   ctx.beginPath();
@@ -6092,6 +8200,38 @@ function drawBossCutin(ctx, cutin) {
       ctx.moveTo(12, 21);
       ctx.lineTo(22, 28);
       ctx.stroke();
+    } else if (cutin.isChampagneBoss) {
+      // Fallback Trigger-style vector portrait for Shinjuku Champagne Tower King!
+      ctx.fillStyle = '#FAF8F2';
+      ctx.strokeStyle = '#090A0D';
+      ctx.lineWidth = 4;
+      ctx.fillRect(-38, -24, 76, 66);
+      ctx.strokeRect(-38, -24, 76, 66);
+      ctx.fillStyle = '#090A0D';
+      ctx.beginPath();
+      ctx.moveTo(-18, -24);
+      ctx.lineTo(18, -24);
+      ctx.lineTo(0, 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = COLORS.yellow;
+      ctx.fillRect(-24, -24, 8, 36);
+      ctx.fillRect(16, -24, 8, 36);
+      ctx.fillStyle = '#090A0D';
+      ctx.beginPath();
+      ctx.moveTo(-30, -32);
+      ctx.quadraticCurveTo(-18, -68, 28, -56);
+      ctx.quadraticCurveTo(38, -36, 16, -28);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = COLORS.yellow;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = COLORS.cyan;
+      ctx.fillRect(-6, -34, 28, 11);
+      ctx.strokeStyle = '#090A0D';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(-6, -34, 28, 11);
     } else if (cutin.isMidBoss) {
       ctx.fillStyle = '#1B202C';
       ctx.strokeStyle = '#090A0D';
@@ -6191,6 +8331,8 @@ function drawBossCutin(ctx, cutin) {
   ctx.fillText(
     cutin.isUmbrellaBoss
       ? '破局提示：绕背或蓄力重推破伞盾 / 弹反暴雨居合与扇形水刃 → 塞门重创!!'
+      : cutin.isChampagneBoss
+      ? '破局提示：击碎黄金香槟塔层层索赔 / 弹反 5 连瓶塞与飘移推车 → 塞进左右双轨!!'
       : cutin.isMidBoss
       ? '破局提示：右键弹反三连醉步与回旋公文包 → 狠推进右侧电车门!!'
       : '破局提示：破甲弹反 / 跨轨躲避失控行李车 → 全力塞门重创!!',
@@ -6623,6 +8765,16 @@ function drawBossHud(ctx, state) {
       bx,
       by - 6
     );
+  } else if (boss.isChampagneBoss) {
+    ctx.fillText(
+      `新宿终极 Boss 歌舞伎町·香槟塔夜王 ${
+        boss.bossPhase === 2
+          ? '[ 二阶段：ALL CALL 特大香槟塔! ]'
+          : `[ 香槟塔 ${boss.armor}/${boss.maxArmor} · 破一层+¥50万 ]`
+      }`,
+      bx,
+      by - 6
+    );
   } else {
     ctx.fillText(
       `终极 Boss  暴走 · 黄金周返乡巨汉  ${boss.bossPhase === 2 ? '[ 二阶段：车门即将关闭! ]' : '[ 一阶段 ]'}`,
@@ -6644,6 +8796,10 @@ function drawBossHud(ctx, state) {
     ? boss.stunTimer > 0
       ? COLORS.yellow
       : COLORS.cyan
+    : boss.isChampagneBoss
+    ? boss.armor <= 0
+      ? COLORS.cyan
+      : COLORS.yellow
     : boss.isMidBoss
     ? boss.stunTimer > 0
       ? COLORS.cyan
@@ -6652,9 +8808,13 @@ function drawBossHud(ctx, state) {
     ? COLORS.cyan
     : COLORS.magenta;
   ctx.fillRect(bx, by + 2, bw * hpRatio, 14);
-  // Half-HP Phase 2 notch (all 3 Bosses have Phase 2 enrage!)
-  ctx.fillStyle = COLORS.black;
-  ctx.fillRect(bx + bw * 0.5 - 1, by + 2, 3, 14);
+  // Phase 2 threshold notch (50% Normal, 65% Hard Mode; hidden once already in Phase 2)
+  if (boss.bossPhase < 2) {
+    const p2Frac =
+      state.hardMode && state.mode !== 'tutorial' && state.mode !== 'sandbox' ? 0.65 : 0.5;
+    ctx.fillStyle = COLORS.black;
+    ctx.fillRect(bx + bw * p2Frac - 1, by + 2, 3, 14);
+  }
 
   // Secondary bar: Umbrella Guard / Stun / Finale Armor
   ctx.fillStyle = COLORS.indigo;
@@ -6734,13 +8894,16 @@ function drawHud(ctx, state, audioMuted, debugEnabled, bgmMuted = false, vfx = n
   ctx.fillRect(0, T.TOP_HUD_H - 2, T.WORLD_W, 2);
 
   // LEFT: Skewed JR Line Emblem + 6 Sharp Angular Manga HP Cells + Sleek Dash Arrow Meter
+  const isShinjukuStage = state.mode === 'mainline' && state.route === 'shinjuku' && state.stationIndex >= 4;
   const codeText =
     state.stageType === 'train_car'
       ? '急行'
       : state.mode === 'tutorial'
       ? '研修'
       : state.mode === 'mainline'
-      ? `ST0${state.stationIndex + 1}`
+      ? isShinjukuStage
+        ? `0${state.stationIndex + 1}B`
+        : `ST0${state.stationIndex + 1}`
       : state.mode === 'blitz'
       ? '60s'
       : 'LAB';
@@ -6748,7 +8911,7 @@ function drawHud(ctx, state, audioMuted, debugEnabled, bgmMuted = false, vfx = n
   ctx.fillStyle =
     state.stageType === 'train_car'
       ? COLORS.yellow
-      : state.mode === 'blitz'
+      : state.mode === 'blitz' || isShinjukuStage
       ? COLORS.magenta
       : '#1E8A58';
   ctx.beginPath();
@@ -6767,49 +8930,94 @@ function drawHud(ctx, state, audioMuted, debugEnabled, bgmMuted = false, vfx = n
   ctx.fillText(codeText, 34, 36);
   ctx.restore();
 
-  // 6 Skewed Shonen-Manga HP Cells (flash crimson when <= 2 HP!)
-  const lowHpFlash = p.hp <= 2 && Math.floor(state.time * 10) % 2 === 0;
+  // High-contrast HP Heart Badge + 6 Vivid Color-Coded Shonen-Manga HP Cells + Numeric Readout!
+  const lowHp = p.hp <= 2;
+  const lowHpFlash = lowHp && Math.floor(state.time * 10) % 2 === 0;
+  const hpFillCol = state.godMode
+    ? COLORS.yellow
+    : lowHp
+    ? lowHpFlash
+      ? '#FFFFFF'
+      : COLORS.magenta
+    : p.hp === 3
+    ? COLORS.yellow
+    : '#2EE58D';
+
+  // Crisp ♥ HP label pill
+  ctx.fillStyle = lowHp ? COLORS.magenta : '#1C2230';
+  ctx.fillRect(64, 11, 24, 17);
+  ctx.strokeStyle = lowHp ? COLORS.yellow : '#FFFFFF';
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(64, 11, 24, 17);
+  ctx.fillStyle = lowHp ? COLORS.yellow : COLORS.magenta;
+  ctx.font = '900 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('HP', 76, 23);
+
   for (let i = 0; i < p.maxHp; i++) {
-    const bx = 66 + i * 25;
+    const bx = 91 + i * 17;
     const filled = i < p.hp;
     ctx.beginPath();
-    ctx.moveTo(bx + 4, 13);
-    ctx.lineTo(bx + 23, 13);
-    ctx.lineTo(bx + 19, 27);
-    ctx.lineTo(bx, 27);
+    ctx.moveTo(bx + 3, 11);
+    ctx.lineTo(bx + 16, 11);
+    ctx.lineTo(bx + 13, 28);
+    ctx.lineTo(bx, 28);
     ctx.closePath();
-    ctx.fillStyle = filled
-      ? state.godMode
-        ? COLORS.yellow
-        : lowHpFlash
-        ? COLORS.magenta
-        : '#FAF8F2'
-      : '#1C212E';
+    ctx.fillStyle = filled ? hpFillCol : '#1B202C';
     ctx.fill();
-    ctx.strokeStyle = filled ? '#090A0D' : '#2C3345';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = filled ? '#FFFFFF' : '#323B50';
+    ctx.lineWidth = filled ? 1.5 : 1.1;
     ctx.stroke();
   }
 
+  // Numeric HP counter right beside cells ("6/6" or pulsing "!1/6"), cleanly left of ux=232
+  ctx.textAlign = 'left';
+  ctx.fillStyle = lowHp ? (lowHpFlash ? COLORS.yellow : COLORS.magenta) : '#FAF8F2';
+  ctx.font = '900 12px monospace';
+  ctx.fillText(lowHp ? `!${p.hp}/${p.maxHp}` : `${p.hp}/${p.maxHp}`, 196, 24);
+
+  // Subtle pulsing crimson danger edge vignette when player is at <= 2 HP!
+  if (lowHp && state.screen === 'playing' && !state.godMode) {
+    const edgeAlpha = 0.14 + Math.abs(Math.sin(state.time * 6.5)) * 0.2;
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 46, 99, ${edgeAlpha.toFixed(3)})`;
+    ctx.lineWidth = 14;
+    ctx.strokeRect(7, T.TOP_HUD_H + 7, T.WORLD_W - 14, T.WORLD_H - T.TOP_HUD_H - 14);
+    ctx.restore();
+  }
+
   // Sleek pointed Dash cooldown bar right under HP cells
-  const maxDashCd = state.perks.has('express_transfer')
-    ? T.DASH_COOLDOWN_SEC * 0.65
-    : T.DASH_COOLDOWN_SEC;
+  const dm =
+    state.mode !== 'tutorial' && state.mode !== 'sandbox'
+      ? getDifficultyMeta(state.hardMode, state.hardPacts)
+      : getDifficultyMeta(false, null);
+  const narrowDash = dm.enabled && state.hardPacts && state.hardPacts.has('narrow_window');
+  const maxDashCd =
+    (state.perks.has('express_transfer') ? T.DASH_COOLDOWN_SEC * 0.65 : T.DASH_COOLDOWN_SEC) *
+    (narrowDash ? 1.35 : 1.0);
   const dashReadyRatio = 1 - clamp(p.dashCooldown / maxDashCd, 0, 1);
   ctx.fillStyle = '#1A1F2B';
-  ctx.fillRect(66, 33, 148, 6);
+  ctx.fillRect(64, 34, 152, 6);
   ctx.fillStyle = p.dashBoostTimer > 0 ? COLORS.magenta : dashReadyRatio >= 1 ? COLORS.yellow : COLORS.cyan;
-  ctx.fillRect(66, 33, 148 * dashReadyRatio, 6);
+  ctx.fillRect(64, 34, 152 * dashReadyRatio, 6);
 
-  ctx.fillStyle = '#9BA5B8';
+  const noHealOn = dm.enabled && state.hardPacts && state.hardPacts.has('no_heal');
+  const healEvery =
+    dm.enabled && state.hardPacts && state.hardPacts.has('thin_uniform')
+      ? T.DOOR_KO_HEAL_EVERY + 1
+      : T.DOOR_KO_HEAL_EVERY;
+
+  ctx.fillStyle = noHealOn ? COLORS.magenta : '#9BA5B8';
   ctx.font = '800 10px sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(
-    `塞门回血 ${state.doorHealProgress}/${T.DOOR_KO_HEAL_EVERY}` +
-      (state.perkOrder.length > 0 ? ` · 词条×${state.perkOrder.length}` : '') +
-      (state.delayCount > 0 ? ` · 遅延+${state.delayCount}m` : ''),
+    (noHealOn ? '🚫禁疗' : `塞门${state.doorHealProgress}/${healEvery}`) +
+      (state.perkOrder.length > 0 ? ` · 词×${state.perkOrder.length}` : '') +
+      (state.delayCount > 0 ? ` · 延+${state.delayCount}` : '') +
+      (dm.enabled ? ` · 🔥${dm.shortBadge}` : ''),
     66,
-    53
+    53,
+    162
   );
 
   // CENTER: Authentic JR Hanging LED Departure Signboard (案内表示器) + Glowing Push-Bell Overdrive Gauge!
@@ -6821,18 +9029,23 @@ function drawHud(ctx, state, audioMuted, debugEnabled, bgmMuted = false, vfx = n
 
   // Riveted metallic LED signboard housing
   ctx.fillStyle = '#141820';
-  ctx.strokeStyle = state.bellWarnTriggered && Math.floor(state.time * 10) % 2 === 0 ? COLORS.magenta : '#363E50';
-  ctx.lineWidth = 2.2;
+  ctx.strokeStyle =
+    state.bellWarnTriggered && Math.floor(state.time * 10) % 2 === 0
+      ? COLORS.magenta
+      : dm.enabled
+      ? COLORS.magenta
+      : '#363E50';
+  ctx.lineWidth = dm.enabled ? 2.6 : 2.2;
   ctx.fillRect(ux, 7, uw, 52);
   ctx.strokeRect(ux, 7, uw, 52);
 
-  // Left green "終電" lamp block inside LED housing
-  ctx.fillStyle = state.stageType === 'train_car' ? COLORS.magenta : '#1EA866';
+  // Left green "終電" (or crimson "噩梦") lamp block inside LED housing
+  ctx.fillStyle = state.stageType === 'train_car' ? COLORS.magenta : dm.enabled ? COLORS.magenta : '#1EA866';
   ctx.fillRect(ux + 5, 11, 40, 20);
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = dm.enabled ? COLORS.yellow : '#FFFFFF';
   ctx.font = '900 10px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(state.stageType === 'train_car' ? '疾驰' : '終電', ux + 25, 25);
+  ctx.fillText(state.stageType === 'train_car' ? '疾驰' : dm.enabled ? '噩梦' : '終電', ux + 25, 25);
 
   // Glowing Amber/Cyan LED Timetable Text
   const activeAnom = state.anomalyId ? ANOMALY_BY_ID[state.anomalyId] : null;
@@ -6853,41 +9066,48 @@ function drawHud(ctx, state, audioMuted, debugEnabled, bgmMuted = false, vfx = n
   ctx.font = '900 12px monospace';
   ctx.textAlign = 'left';
   if (state.stageType === 'train_car') {
-    ctx.fillStyle = state.trainCarBrakeState !== 'none' ? COLORS.yellow : COLORS.cyan;
+    const carEv = TRAIN_CAR_EVENT_BY_ID[state.trainCarEvent];
+    ctx.fillStyle = state.trainCarBrakeState !== 'none' ? COLORS.yellow : (carEv ? carEv.color : COLORS.cyan);
     ctx.fillText(
-      `车厢急刹突围 剩${state.trainCarTimer.toFixed(1)}s | 已清${state.trainCarKills} (满5回血)`,
+      `${carEv ? carEv.name : '车厢急刹突围'} 剩${state.trainCarTimer.toFixed(1)}s | 已清${state.trainCarKills}${
+        state.trainCarDodgerCaught ? ' [🎫已捕获!]' : ''
+      }`,
       ux + 52,
-      25
+      25,
+      uw - 60
     );
   } else if (state.mode === 'mainline') {
-    const st = STATIONS[state.stationIndex];
+    const st = getActiveStation(state);
     ctx.fillStyle = state.bellWarnTriggered && Math.floor(state.time * 10) % 2 === 0 ? COLORS.magenta : '#FFB830';
     ctx.fillText(
       `${st.name} 波${state.waveIndex + 1}/${st.waves.length}${dwellStr}` +
         (activeAnom ? ` ${activeAnom.short}` : ''),
       ux + 52,
-      25
+      25,
+      uw - 60
     );
   } else if (state.mode === 'tutorial') {
     const stepNum = state.tutorial ? Math.min(4, state.tutorial.step + 1) : 1;
     ctx.fillStyle = '#34E89E';
-    ctx.fillText(`新人研修实战引导 ${stepNum}/4 · 无失败教学 [ESC 退出]`, ux + 52, 25);
+    ctx.fillText(`新人研修实战引导 ${stepNum}/4 · 无失败教学 [ESC 退出]`, ux + 52, 25, uw - 60);
   } else if (state.mode === 'blitz') {
     ctx.fillStyle = state.blitzTimer <= 10 || state.bellWarnTriggered ? COLORS.yellow : '#FFB830';
     ctx.fillText(
       `60s试炼 剩${state.blitzTimer.toFixed(1)}s${dwellStr}` +
         (activeAnom ? ` ${activeAnom.short}` : ''),
       ux + 52,
-      25
+      25,
+      uw - 60
     );
   } else {
     ctx.fillStyle = activeAnom ? activeAnom.color : '#8CE99A';
     ctx.fillText(
       activeAnom
-        ? `沙盒 [${activeAnom.short}]${dwellStr} [K伞Boss T车厢]`
-        : '沙盒 [1~9/K刷怪 0异象 T车厢战 U满气]',
+        ? `沙盒 [${activeAnom.short}]${dwellStr} [ZXCFH新怪]`
+        : '沙盒 [1~9旧怪 Z X C F H新怪与Boss4 0异象 T车厢 U满气]',
       ux + 52,
-      25
+      25,
+      uw - 60
     );
   }
 
@@ -7476,12 +9696,19 @@ function drawTitleScreen(ctx, state, pointer, vfx) {
     ctx.fillText('[ 点击 / ENTER / 一拳砸入 ]', hw - 10, -hh + 17);
 
     // Bold comic title & punchy description
+    const titleDm = getDifficultyMeta(state.hardMode, state.hardPacts);
     ctx.textAlign = 'left';
     ctx.fillStyle = '#090A0D';
     ctx.font = '900 26px sans-serif';
-    ctx.fillText('终电 6 站主线', -hw + 14, -14);
+    ctx.fillText(titleDm.enabled ? '终电 6 站 · 噩梦' : '终电 6 站主线', -hw + 14, -14);
     ctx.font = '800 12.5px sans-serif';
-    ctx.fillText('随机异象 · 12s 急刹车厢战', -hw + 14, 14);
+    ctx.fillText(
+      titleDm.enabled
+        ? `已启用：${titleDm.badge}（账单 ×${titleDm.billMult.toFixed(2)}）`
+        : '随机异象 · 12s 急刹车厢战',
+      -hw + 14,
+      14
+    );
     ctx.fillText('3 大 Boss · 5 风格深夜早报头版', -hw + 14, 34);
 
     // Bottom CTA tag
@@ -7667,6 +9894,64 @@ function drawTitleScreen(ctx, state, pointer, vfx) {
     ctx.restore();
   }
 
+  // --- PORTAL 5 (Bottom-Left under Mainline): Hard Mode (Base A + Optional B Pacts) Overtime Protocol Stamp ---
+  if (boxes[4] && !sh) {
+    const b = boxes[4];
+    const dm = getDifficultyMeta(state.hardMode, state.hardPacts);
+    const hov =
+      isHovered(b, pointer) ||
+      (th && Math.hypot(th.x - (b.x + b.w * 0.5), th.y - (b.y + b.h * 0.5)) < 96);
+    const cx = b.x + b.w * 0.5;
+    const cy = b.y + b.h * 0.5;
+    const hw = b.w * 0.5;
+    const hh = b.h * 0.5;
+
+    ctx.save();
+    ctx.translate(cx, cy + (hov ? -3 : 0));
+    ctx.rotate(hov ? -0.008 : -0.022);
+
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(-hw + 5, -hh + 5, b.w, b.h);
+    ctx.fillStyle = dm.enabled ? (hov ? COLORS.yellow : '#1E111A') : hov ? COLORS.yellow : '#141822';
+    ctx.fillRect(-hw, -hh, b.w, b.h);
+
+    // Left hazard stripe badge
+    ctx.fillStyle = dm.enabled ? COLORS.magenta : COLORS.yellow;
+    ctx.fillRect(-hw, -hh, 56, b.h);
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 2.4;
+    ctx.strokeRect(-hw, -hh, 56, b.h);
+    ctx.fillStyle = dm.enabled ? COLORS.yellow : '#090A0D';
+    ctx.font = '900 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(dm.enabled ? '噩梦' : '难度', -hw + 28, -2);
+    ctx.font = '900 11px monospace';
+    ctx.fillText(dm.enabled ? `×${dm.billMult.toFixed(2)}` : 'A+B', -hw + 28, 16);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = hov ? '#090A0D' : dm.enabled ? COLORS.yellow : '#FAF8F2';
+    ctx.font = '900 15.5px sans-serif';
+    ctx.fillText(
+      dm.enabled ? `🔥 ${dm.badge}` : '⚡ 深夜残業协议 · 终电噩梦',
+      -hw + 66,
+      -5
+    );
+    ctx.font = '800 11px sans-serif';
+    ctx.fillStyle = hov ? '#181C24' : '#B7C2D6';
+    ctx.fillText(
+      dm.enabled
+        ? `已挂 ${dm.pactCount}/${dm.totalPacts} 条加压条约 · 点击或按 [H] 调整`
+        : '基础高难 (A) + 8条加压/神罚条约 (B) [按 H]',
+      -hw + 66,
+      16
+    );
+
+    ctx.strokeStyle = dm.enabled ? COLORS.magenta : hov ? '#090A0D' : COLORS.yellow;
+    ctx.lineWidth = hov ? 4.2 : 3.0;
+    ctx.strokeRect(-hw, -hh, b.w, b.h);
+    ctx.restore();
+  }
+
   // PLAYABLE COVER PROTAGONIST (4 — Move with WASD right on the Title Spread & Dash-Punch any Portal to Start!!)
   if (th) {
     const td = state.titleDash;
@@ -7827,11 +10112,15 @@ function drawTitleScreen(ctx, state, pointer, vfx) {
     ctx.fillStyle = COLORS.yellow;
     ctx.fillRect(0, T.WORLD_H - 30, T.WORLD_W, 2);
     const bestTimeStr = rec.bestMainlineSec !== null ? `${rec.bestMainlineSec.toFixed(1)}s` : '--';
+    const hardStr =
+      rec.bestHardLevel > 0
+        ? `  ·  最高难度 ${rec.bestHardLevel >= 9 ? '神罚EX' : rec.bestHardLevel >= 5 ? `炼狱★${rec.bestHardLevel - 1}` : `噩梦Lv.${rec.bestHardLevel}`}`
+        : '';
     ctx.textAlign = 'center';
     ctx.fillStyle = COLORS.yellow;
     ctx.font = '900 12.5px monospace';
     ctx.fillText(
-      `★ 湘南线站务纪录  //  6站通关 ${rec.clears} 次  ·  最速 ${bestTimeStr}  ·  最高连击 ${rec.bestCombo}  ·  最高账单 ¥${rec.bestBillYen.toLocaleString('en-US')}`,
+      `★ 湘南线站务纪录  //  6站通关 ${rec.clears} 次  ·  最速 ${bestTimeStr}  ·  最高连击 ${rec.bestCombo}  ·  最高账单 ¥${rec.bestBillYen.toLocaleString('en-US')}${hardStr}`,
       T.WORLD_W * 0.5,
       T.WORLD_H - 10
     );
@@ -7855,13 +10144,14 @@ function drawStationBanners(ctx, state) {
     const elapsed = T.TRAIN_CAR_DURATION_SEC - state.trainCarTimer;
     if (elapsed < 1.35) {
       const alpha = clamp(1.35 - elapsed, 0, 1);
+      const carEv = TRAIN_CAR_EVENT_BY_ID[state.trainCarEvent];
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(T.WORLD_W * 0.5, 134);
       ctx.rotate(-0.016);
       ctx.fillStyle = '#090A0D';
       ctx.fillRect(-314, -34, 636, 76);
-      ctx.fillStyle = COLORS.yellow;
+      ctx.fillStyle = carEv ? carEv.color : COLORS.yellow;
       ctx.fillRect(-320, -40, 636, 76);
       ctx.fillStyle = '#090A0D';
       ctx.fillRect(-320, -40, 18, 76);
@@ -7872,15 +10162,20 @@ function drawStationBanners(ctx, state) {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#090A0D';
       ctx.font = '900 24px sans-serif';
-      ctx.fillText('🚄 疾驰车厢 · 12秒急刹突围战!!', 6, -8);
-      ctx.font = '800 13px sans-serif';
-      ctx.fillText('顺着「紧急制动」惯性把乘客踹穿右侧贯通门 ▶ 清满 5 人到站回血！', 6, 20);
+      ctx.fillText(carEv ? `${carEv.name} · 12秒突围!!` : '🚄 疾驰车厢 · 12秒急刹突围战!!', 6, -8, 590);
+      ctx.font = '800 12.5px sans-serif';
+      ctx.fillText(
+        carEv ? carEv.sub : '顺着「紧急制动」惯性把乘客踹穿右侧贯通门 ▶ 清满 5 人到站回血！',
+        6,
+        20,
+        595
+      );
       ctx.restore();
     }
     return;
   }
   if (state.mode !== 'mainline') return;
-  const st = STATIONS[state.stationIndex];
+  const st = getActiveStation(state);
 
   if (state.stationClearTimer > 0) {
     ctx.save();
@@ -8111,15 +10406,25 @@ function drawDraftOverlay(ctx, state, pointer) {
   ctx.textAlign = 'center';
   ctx.fillStyle = COLORS.black;
   ctx.font = '900 26px sans-serif';
-  ctx.fillText('【站长临时通告】站台战术词条 3 选 1', 8, -2);
+  ctx.fillText(
+    state.draftContext === 'bonus_draft' || state.draftContext === 'bonus_blitz_mid'
+      ? '【🎫 逃票客悬赏特批】额外免费词条 3 选 1!!'
+      : '【站长临时通告】站台战术词条 3 选 1',
+    8,
+    -2
+  );
 
   ctx.font = '800 12.5px sans-serif';
   const subText =
-    state.draftContext === 'blitz_start'
-      ? '60 秒晚点危机开局起手强化 — 点击卡片或按 [1] [2] [3]'
+    state.draftContext === 'bonus_draft' || state.draftContext === 'bonus_blitz_mid'
+      ? '抓获黄金逃票客奖励！先白嫖 1 张批条，选完立刻再领常规站台批条 — [1] [2] [3] / [R] 刷新'
+      : state.draftContext === 'blitz_start'
+      ? '60 秒晚点危机开局起手强化 — 点击卡片或按 [1] [2] [3] / [R] 刷新'
       : state.draftContext === 'blitz_mid'
-      ? '过半加码强化 — 点击卡片或按 [1] [2] [3]'
-      : `下一站：${STATIONS[Math.min(state.stationIndex + 1, STATIONS.length - 1)].name} — 点击卡片或按 [1] [2] [3]`;
+      ? '过半加码强化 — 点击卡片或按 [1] [2] [3] / [R] 刷新'
+      : `下一站：${getActiveStation(state, Math.min(state.stationIndex + 1, STATIONS.length - 1)).name}${
+          state.route === 'shinjuku' && state.stationIndex >= 3 ? '（🔀新宿支线!!）' : ''
+        } — [1] [2] [3] 盖章 / [R] 重新排班`;
   ctx.fillText(subText, 8, 22);
   ctx.restore();
 
@@ -8151,40 +10456,47 @@ function drawDraftOverlay(ctx, state, pointer) {
     ctx.restore();
   }
 
-  const watermarkByArch = { bulldoze: '推', parry: '返', demo: '爆' };
-  const stampByArch = { bulldoze: '推手', parry: '当身', demo: '拆迁' };
+  const watermarkByArch = { bulldoze: '推', parry: '返', demo: '爆', tech: '技', fusion: '合' };
+  const stampByArch = { bulldoze: '推手', parry: '当身', demo: '拆迁', tech: '科技', fusion: '融合' };
   const tilts = [-0.032, 0.008, 0.032];
 
   const boxes = getUiHitboxes(state);
+  let rerollBox = null;
   for (let i = 0; i < boxes.length; i++) {
     const b = boxes[i];
-    const perk = state.draftChoices[i];
+    if (b.id === 'draft_reroll') {
+      rerollBox = b;
+      continue;
+    }
+    const perk = state.draftChoices[b.index];
     if (!perk) continue;
-    const arch = ARCHETYPES[perk.archetype];
+    const arch = ARCHETYPES[perk.archetype] || ARCHETYPES.bulldoze;
     const hov = isHovered(b, pointer);
     const cx = b.x + b.w * 0.5;
     const cy = b.y + b.h * 0.5;
 
     ctx.save();
     ctx.translate(cx, cy + (hov ? -10 : 0));
-    ctx.rotate(hov ? 0 : tilts[i % tilts.length]);
+    ctx.rotate(hov ? 0 : tilts[b.index % tilts.length]);
 
     const hw = b.w * 0.5;
     const hh = b.h * 0.5;
     const isWaiver = perk.archetype === 'demo';
+    const isFusion = perk.archetype === 'fusion';
+    const isTech = perk.archetype === 'tech';
 
-    // OFFICIAL JAPANESE RAILWAY EMERGENCY SLIP / LIABILITY WAIVER FORM (盖章公文纸批条!)
+    // OFFICIAL JAPANESE RAILWAY EMERGENCY SLIP / LIABILITY WAIVER / PURPLE-GOLD FUSION ORDER!
     ctx.fillStyle = COLORS.black;
     ctx.fillRect(-hw + 8, -hh + 8, b.w, b.h);
 
-    ctx.fillStyle = hov ? '#FFFDF7' : '#F4EEE0';
+    ctx.fillStyle = isFusion ? (hov ? '#231636' : '#19102A') : hov ? '#FFFDF7' : '#F4EEE0';
     ctx.fillRect(-hw, -hh, b.w, b.h);
-    ctx.strokeStyle = hov ? arch.color : '#090A0D';
-    ctx.lineWidth = hov ? 5 : 3.5;
+    ctx.strokeStyle = isFusion ? COLORS.yellow : hov ? arch.color : '#090A0D';
+    ctx.lineWidth = isFusion || hov ? 5 : 3.5;
     ctx.strokeRect(-hw, -hh, b.w, b.h);
 
     // Subtle paper binder punch holes on left edge
-    ctx.fillStyle = '#141720';
+    ctx.fillStyle = isFusion ? COLORS.yellow : '#141720';
     ctx.beginPath();
     ctx.arc(-hw + 11, -hh + 72, 4, 0, Math.PI * 2);
     ctx.arc(-hw + 11, hh - 72, 4, 0, Math.PI * 2);
@@ -8195,25 +10507,31 @@ function drawDraftOverlay(ctx, state, pointer) {
     ctx.beginPath();
     ctx.rect(-hw, -hh, b.w, b.h);
     ctx.clip();
-    ctx.fillStyle = 'rgba(9, 10, 13, 0.06)';
+    ctx.fillStyle = isFusion ? 'rgba(255, 210, 30, 0.09)' : 'rgba(9, 10, 13, 0.06)';
     ctx.font = '900 164px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(watermarkByArch[perk.archetype] || '铁', 36, 92);
     ctx.restore();
 
-    // Top document header bar: Official Duty vs Liability Waiver!
-    ctx.fillStyle = isWaiver ? COLORS.magenta : '#090A0D';
+    // Top document header bar: Official Duty vs Liability Waiver vs Tech vs Purple-Gold Fusion!
+    ctx.fillStyle = isFusion ? '#C45BFF' : isWaiver ? COLORS.magenta : isTech ? '#0F3D2E' : '#090A0D';
     ctx.fillRect(-hw, -hh, b.w, 38);
-    ctx.fillStyle = isWaiver ? '#FFFFFF' : arch.color;
+    ctx.fillStyle = isFusion ? COLORS.yellow : isWaiver ? '#FFFFFF' : arch.color;
     ctx.font = '900 12px sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText(
-      isWaiver ? `⚠ 违规免责特批 · ${perk.tag}` : `📋 正规执勤批条 · ${perk.tag}`,
+      isFusion
+        ? `★ 紫金跨系融合 · ${perk.tag}`
+        : isWaiver
+        ? `⚠ 违规免责特批 · ${perk.tag}`
+        : isTech
+        ? `⚡ 站务黑科技 · ${perk.tag}`
+        : `📋 正规执勤批条 · ${perk.tag}`,
       -hw + 14,
       -hh + 24
     );
 
-    // Official red Hanko approval stamp!
+    // Official Hanko approval stamp!
     drawHankoStamp(
       ctx,
       hw - 32,
@@ -8221,52 +10539,99 @@ function drawDraftOverlay(ctx, state, pointer) {
       22,
       isWaiver ? '免责' : stampByArch[perk.archetype] || '批准',
       -0.25,
-      COLORS.magenta
+      isFusion ? COLORS.yellow : isTech ? '#22D98A' : COLORS.magenta
     );
 
-    ctx.fillStyle = '#090A0D';
-    ctx.font = '900 25px sans-serif';
+    ctx.fillStyle = isFusion ? COLORS.yellow : '#090A0D';
+    ctx.font = '900 24px sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText(perk.name, -hw + 22, -hh + 92);
 
-    ctx.fillStyle = isWaiver ? COLORS.magenta : '#090A0D';
+    ctx.fillStyle = isFusion ? COLORS.yellow : isWaiver ? COLORS.magenta : isTech ? '#22D98A' : '#090A0D';
     ctx.fillRect(-hw + 22, -hh + 104, b.w - 44, 3);
 
     // Liability / Archetype micro-tag
-    ctx.fillStyle = isWaiver ? '#B8133E' : '#3A4354';
+    ctx.fillStyle = isFusion ? '#E2B8FF' : isWaiver ? '#B8133E' : isTech ? '#167A56' : '#3A4354';
     ctx.font = '800 11px sans-serif';
     ctx.fillText(
-      isWaiver ? '风险：拆迁赔偿费大幅飙升（站长血压警告）' : `流派：${arch.label} · 规范执勤零额外罚单`,
+      isFusion
+        ? '稀有双流派融合解锁 · 改变底层战斗规则!'
+        : isWaiver
+        ? '风险：拆迁赔偿费大幅飙升（站长血压警告）'
+        : isTech
+        ? '通用黑科技 · 任意流派皆可自由变轨'
+        : `流派：${arch.label} · 规范执勤零额外罚单`,
       -hw + 22,
       -hh + 124
     );
 
-    ctx.fillStyle = '#181B24';
-    ctx.font = '700 14.5px sans-serif';
-    drawWrappedText(ctx, perk.desc, -hw + 22, -hh + 150, b.w - 42, 24);
+    const perkDesc =
+      perk.id === 'zero_delay' &&
+      state.hardMode &&
+      state.mode !== 'tutorial' &&
+      state.mode !== 'sandbox' &&
+      state.hardPacts &&
+      state.hardPacts.has('no_heal')
+        ? '弹反立刻刷新滑步 CD；【禁疗转化】回血变为 1.2s 护体金身无敌 + 22% 超载发车充能（每站限 2 次）！'
+        : perk.desc;
+    ctx.fillStyle = isFusion ? '#FAF8F2' : '#181B24';
+    ctx.font = '700 14.2px sans-serif';
+    drawWrappedText(ctx, perkDesc, -hw + 22, -hh + 150, b.w - 42, 23);
 
     // Bottom stamp sign-off button
-    ctx.fillStyle = hov ? arch.color : '#090A0D';
+    ctx.fillStyle = hov ? (isFusion ? COLORS.yellow : arch.color) : isFusion ? '#C45BFF' : '#090A0D';
     ctx.fillRect(-hw + 20, hh - 52, b.w - 40, 36);
-    ctx.strokeStyle = '#090A0D';
+    ctx.strokeStyle = isFusion ? COLORS.yellow : '#090A0D';
     ctx.lineWidth = 2.5;
     ctx.strokeRect(-hw + 20, hh - 52, b.w - 40, 36);
     ctx.fillStyle = hov ? '#090A0D' : '#FFFFFF';
     ctx.font = '900 14px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(isWaiver ? `[ ${i + 1} ] 签字免责 · 选用` : `[ ${i + 1} ] 盖章领取`, 0, hh - 29);
+    ctx.fillText(
+      isFusion
+        ? `[ ${b.index + 1} ] 签署紫金特批`
+        : isWaiver
+        ? `[ ${b.index + 1} ] 签字免责 · 选用`
+        : `[ ${b.index + 1} ] 盖章领取`,
+      0,
+      hh - 29
+    );
 
+    ctx.restore();
+  }
+
+  // Clickable Draft Reroll Button ([R] 重新排班)
+  if (rerollBox) {
+    const left = state.draftRerollsLeft || 0;
+    const canRoll = left > 0;
+    const hovR = canRoll && isHovered(rerollBox, pointer);
+    ctx.save();
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(rerollBox.x + 4, rerollBox.y + 4, rerollBox.w, rerollBox.h);
+    ctx.fillStyle = !canRoll ? '#1D212B' : hovR ? COLORS.cyan : '#141926';
+    ctx.strokeStyle = !canRoll ? '#495266' : hovR ? '#FFFFFF' : COLORS.cyan;
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(rerollBox.x, rerollBox.y, rerollBox.w, rerollBox.h);
+    ctx.strokeRect(rerollBox.x, rerollBox.y, rerollBox.w, rerollBox.h);
+    ctx.fillStyle = !canRoll ? '#6E788E' : hovR ? '#090A0D' : COLORS.cyan;
+    ctx.font = '900 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(
+      canRoll ? `↻ [R] 重新排班 · 刷新批条（剩 ${left} 次）` : '↻ 重新排班次数已用完',
+      rerollBox.x + rerollBox.w * 0.5,
+      rerollBox.y + 22
+    );
     ctx.restore();
   }
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#9DA7B8';
-  ctx.font = '700 13px sans-serif';
+  ctx.font = '700 12.5px sans-serif';
   const ownedText =
     state.perkOrder.length > 0
       ? '已签署批条：' + state.perkOrder.map((id) => PERK_BY_ID[id]?.name || id).join('  /  ')
       : '当前尚未签署站长批条';
-  ctx.fillText(ownedText, T.WORLD_W * 0.5, 544);
+  ctx.fillText(ownedText, T.WORLD_W * 0.5, 574, T.WORLD_W - 80);
 
   drawReticle(ctx, pointer, null);
   ctx.restore();
@@ -8286,31 +10651,57 @@ function getNewspaperReport(state) {
 
   // Tally dominant build archetype from perks -> 5 distinct front-page manga styles!
   const counts = { bulldoze: 0, parry: 0, demo: 0 };
+  let techCount = 0;
+  let fusionCount = 0;
   for (let i = 0; i < state.perkOrder.length; i++) {
     const p = PERK_BY_ID[state.perkOrder[i]];
-    if (p && counts[p.archetype] !== undefined) counts[p.archetype] += 1;
+    if (!p) continue;
+    if (counts[p.archetype] !== undefined) counts[p.archetype] += 1;
+    else if (p.archetype === 'tech') techCount += 1;
+    else if (p.archetype === 'fusion') fusionCount += 1;
   }
   const activeTypes = Object.keys(counts).filter((k) => counts[k] > 0);
   const totalPerks = state.perkOrder.length;
   const maxCount = Math.max(counts.bulldoze, counts.parry, counts.demo);
 
-  // 5TH STYLE — HYBRID / MIXED-BUILD / UNSPECIALIZED ALL-ROUNDER POSTER!
-  // Triggers when player mixed 2+ archetypes without a strict >50% dominant focus (e.g. 1+1, 1+1+1, 2+2, 2+1+1) or won perkless!
-  if (totalPerks === 0 || (activeTypes.length >= 2 && maxCount <= totalPerks - maxCount)) {
+  // EXCLUSIVE SHINJUKU BRANCH VICTORY NEWSPAPER HEADLINE!
+  if (state.route === 'shinjuku' && state.mode === 'mainline') {
+    return {
+      headline: `新宿终电大暴走！神秘站务员强行改道，击碎 ${billStr} 歌舞伎町香槟塔！`,
+      sub: `累计塞门 ${state.doorKoCount} 人 · 当身 ${state.parryCount} 次 · 湘南新宿线奇迹准点`,
+      quote: '「把横滨道岔砸歪冲进歌舞伎町还能准点下班……你明年直接来当新宿站长吧!!」',
+      artKind: counts.demo === maxCount && counts.demo > 0 ? 'demo' : counts.parry === maxCount && counts.parry > 0 ? 'parry' : 'bulldoze',
+      styleTag: '新宿号外 · 歌舞伎町篇',
+    };
+  }
+
+  // 5TH STYLE — HYBRID / TECH / FUSION / MIXED-BUILD ALL-ROUNDER POSTER!
+  if (
+    totalPerks === 0 ||
+    fusionCount > 0 ||
+    (activeTypes.length === 0 && techCount > 0) ||
+    (activeTypes.length >= 2 && maxCount <= totalPerks - maxCount)
+  ) {
     const nameMap = { bulldoze: '推手', parry: '当身', demo: '拆迁' };
     const comboTag =
-      activeTypes.length === 0
+      fusionCount > 0
+        ? '紫金跨系融合特批'
+        : activeTypes.length === 0 && techCount > 0
+        ? '站务黑科技诡道'
+        : activeTypes.length === 0
         ? '零批条裸装制霸'
         : activeTypes.map((k) => nameMap[k]).join(' × ') + ' 跨流派混搭';
     return {
       headline:
-        activeTypes.length >= 3
+        fusionCount > 0
+          ? `紫金特批降临！神秘站务员祭出【${comboTag}】，硬核轰穿平冢终电！`
+          : activeTypes.length >= 3
           ? '全能站神降临！推手·当身·拆迁三栖混搭，硬核轰穿平冢终电！'
           : `跨流派奇兵！【${comboTag}】打法打破常理，强行守住 23:59 终电！`,
       sub: `累计塞门 ${state.doorKoCount} 人 · 当身 ${state.parryCount} 次 · 推定復旧费 ${billStr}`,
-      quote: '「既能硬推又能弹反还会拆站台……总部已经不知道该给你发奖金还是罚单了!!」',
+      quote: '「既能硬推又能弹反还会玩黑科技……总部已经不知道该给你发奖金还是罚单了!!」',
       artKind: 'hybrid',
-      styleTag: '号外版式 · 全能混搭篇',
+      styleTag: fusionCount > 0 ? '号外版式 · 紫金融合篇' : '号外版式 · 全能混搭篇',
     };
   }
 
@@ -8370,68 +10761,311 @@ function getNewspaperReport(state) {
   };
 }
 
-function drawResultOverlay(ctx, state, pointer) {
-  // DYNAMIC "SHONAN MIDNIGHT MORNING PAPER" MANGA FRONT PAGE (湘南深夜早报 · 4大流派漫画头版!)
+function getClearGrade(state, dm) {
+  if (!state.victory) {
+    return { text: 'KO', sub: '终电停运', color: COLORS.magenta, accent: '#FFFFFF', foil: false };
+  }
+  if (dm.enabled && (dm.pactCount >= dm.totalPacts || state.damageTakenCount === 0)) {
+    return { text: 'EX', sub: '终电神罚', color: COLORS.yellow, accent: COLORS.magenta, foil: true };
+  }
+  if ((dm.enabled && dm.pactCount >= 4) || state.damageTakenCount === 0 || (dm.enabled && state.delayCount === 0 && state.maxCombo >= 120)) {
+    return { text: 'SSS', sub: '传说站务', color: COLORS.cyan, accent: COLORS.yellow, foil: true };
+  }
+  if (dm.enabled || state.maxCombo >= 90 || state.parryCount >= 12) {
+    return { text: 'SS', sub: '鬼神推手', color: COLORS.yellow, accent: COLORS.magenta, foil: false };
+  }
+  if (state.maxCombo >= 45 || state.doorKoCount >= 22) {
+    return { text: 'S', sub: '王牌推手', color: COLORS.yellow, accent: COLORS.cyan, foil: false };
+  }
+  return { text: 'A', sub: '准点执勤', color: COLORS.cyan, accent: COLORS.yellow, foil: false };
+}
+
+function drawClearGradeBurst(ctx, cx, cy, grade, t) {
   ctx.save();
-  ctx.fillStyle = 'rgba(11, 14, 20, 0.92)';
+  ctx.translate(cx, cy);
+  ctx.rotate(-0.14);
+
+  // Jagged 14-point Shonen Jump starburst behind grade!
+  const spikes = grade.foil ? 14 : 10;
+  const outerR = grade.foil ? 43 : 37;
+  const innerR = grade.foil ? 27 : 24;
+  const rotAnim = grade.foil ? Math.sin(t * 2.4) * 0.08 : 0;
+
+  // Hard black offset shadow starburst
+  ctx.save();
+  ctx.translate(4, 5);
+  ctx.rotate(rotAnim);
+  ctx.fillStyle = '#090A0D';
+  ctx.beginPath();
+  for (let i = 0; i < spikes * 2; i++) {
+    const a = (i / (spikes * 2)) * Math.PI * 2;
+    const rad = i % 2 === 0 ? outerR : innerR;
+    if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Main starburst fill + heavy ink outline
+  ctx.save();
+  ctx.rotate(rotAnim);
+  ctx.fillStyle = grade.foil ? '#090A0D' : '#141822';
+  ctx.strokeStyle = grade.color;
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  for (let i = 0; i < spikes * 2; i++) {
+    const a = (i / (spikes * 2)) * Math.PI * 2;
+    const rad = i % 2 === 0 ? outerR : innerR;
+    if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (grade.foil) {
+    ctx.strokeStyle = grade.accent;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, innerR - 3, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Giant bold skewed arcade grade text ("EX" / "SSS" / "SS" / "S" / "A" / "KO")
+  const fontSz = grade.text.length >= 3 ? 24 : 30;
+  ctx.save();
+  ctx.transform(1, 0, -0.18, 1, 0, 0);
+  ctx.font = `900 ${fontSz}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.strokeStyle = '#090A0D';
+  ctx.lineWidth = 6.5;
+  ctx.strokeText(grade.text, 0, 7);
+  ctx.fillStyle = grade.accent;
+  ctx.fillText(grade.text, 2.2, 9.2);
+  ctx.fillStyle = grade.color;
+  ctx.fillText(grade.text, 0, 7);
+  ctx.restore();
+
+  // Crisp tilted ribbon subtitle below rank
+  ctx.fillStyle = grade.color;
+  ctx.strokeStyle = '#090A0D';
+  ctx.lineWidth = 2;
+  ctx.fillRect(-32, 16, 64, 14);
+  ctx.strokeRect(-32, 16, 64, 14);
+  ctx.fillStyle = '#090A0D';
+  ctx.font = '900 9px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(grade.sub, 0, 26);
+
+  ctx.restore();
+}
+
+function drawResultOverlay(ctx, state, pointer) {
+  // DYNAMIC 3-TIER "SHONAN MIDNIGHT MORNING PAPER" COLLECTOR FRONT PAGE (通常 / 绯红炼狱 / 黑金神罚EX!)
+  ctx.save();
+  const t = state.time || 0;
+  const resultDm =
+    state.mode !== 'sandbox' && state.mode !== 'tutorial'
+      ? getDifficultyMeta(state.hardMode, state.hardPacts)
+      : getDifficultyMeta(false, null);
+  const isGodEdition = Boolean(state.victory && resultDm.enabled && resultDm.pactCount >= resultDm.totalPacts);
+  const isHellEdition = Boolean(state.victory && resultDm.enabled && !isGodEdition);
+  const grade = getClearGrade(state, resultDm);
+
+  // 1. Dynamic Backdrop + Shonen Jump Radial Speedlines & Celebration Foil Shards!
+  ctx.fillStyle = isGodEdition
+    ? 'rgba(8, 7, 12, 0.96)'
+    : isHellEdition
+    ? 'rgba(18, 8, 14, 0.94)'
+    : 'rgba(11, 14, 20, 0.92)';
   ctx.fillRect(0, 0, T.WORLD_W, T.WORLD_H);
 
+  // Radiating outer manga impact speedlines behind the Newspaper!
+  ctx.save();
+  const rcx = T.WORLD_W * 0.5;
+  const rcy = T.WORLD_H * 0.45;
+  const rayCount = isGodEdition ? 44 : isHellEdition ? 34 : 24;
+  for (let i = 0; i < rayCount; i++) {
+    const a = (i / rayCount) * Math.PI * 2 + (isGodEdition ? t * 0.14 : isHellEdition ? t * 0.08 : 0);
+    const spread = isGodEdition ? 0.026 : 0.02;
+    ctx.fillStyle = isGodEdition
+      ? i % 2 === 0
+        ? 'rgba(255, 210, 30, 0.13)'
+        : 'rgba(255, 46, 99, 0.11)'
+      : isHellEdition
+      ? i % 2 === 0
+        ? 'rgba(255, 46, 99, 0.12)'
+        : 'rgba(255, 210, 30, 0.08)'
+      : 'rgba(250, 248, 242, 0.04)';
+    ctx.beginPath();
+    ctx.moveTo(rcx + Math.cos(a) * 180, rcy + Math.sin(a) * 180);
+    ctx.lineTo(rcx + Math.cos(a - spread) * 680, rcy + Math.sin(a - spread) * 680);
+    ctx.lineTo(rcx + Math.cos(a + spread) * 680, rcy + Math.sin(a + spread) * 680);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Floating geometric gold/crimson foil confetti around edges on Hard/EX Victory!
+  if (isGodEdition || isHellEdition) {
+    const shardCount = isGodEdition ? 26 : 14;
+    for (let i = 0; i < shardCount; i++) {
+      const side = i % 2 === 0 ? 1 : -1;
+      const sx = side > 0 ? 22 + ((i * 19) % 34) : T.WORLD_W - 22 - ((i * 19) % 34);
+      const sy = ((i * 47 + t * (28 + (i % 4) * 12)) % (T.WORLD_H + 40)) - 20;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(t * (1.8 + (i % 3)) * side + i);
+      ctx.fillStyle = i % 3 === 0 ? COLORS.yellow : i % 3 === 1 ? COLORS.magenta : COLORS.cyan;
+      ctx.beginPath();
+      ctx.moveTo(0, -7);
+      ctx.lineTo(6, 5);
+      ctx.lineTo(-6, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   const px = 64;
-  const py = 26;
+  const py = 24;
   const pw = T.WORLD_W - 128;
-  const ph = 492;
+  const ph = 496;
   const report = getNewspaperReport(state);
 
-  // Heavy black drop shadow & aged newsprint sheet
-  ctx.fillStyle = '#090A0D';
-  ctx.fillRect(px + 9, py + 9, pw, ph);
-  ctx.fillStyle = '#F5F0E2';
-  ctx.fillRect(px, py, pw, ph);
-  ctx.strokeStyle = '#090A0D';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(px, py, pw, ph);
+  // 2. Collector Edition Sheet Frame & Hard Offset Comic Slab Shadow!
+  if (isGodEdition) {
+    ctx.fillStyle = COLORS.magenta;
+    ctx.fillRect(px + 12, py + 12, pw, ph);
+    ctx.fillStyle = COLORS.yellow;
+    ctx.fillRect(px + 6, py + 6, pw, ph);
+    ctx.fillStyle = '#0E111A';
+    ctx.fillRect(px, py, pw, ph);
+    ctx.strokeStyle = COLORS.yellow;
+    ctx.lineWidth = 4.5;
+    ctx.strokeRect(px, py, pw, ph);
+    ctx.strokeStyle = COLORS.magenta;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(px + 6, py + 6, pw - 12, ph - 12);
+  } else if (isHellEdition) {
+    ctx.fillStyle = COLORS.magenta;
+    ctx.fillRect(px + 11, py + 11, pw, ph);
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(px + 5, py + 5, pw, ph);
+    ctx.fillStyle = '#F6F0E1';
+    ctx.fillRect(px, py, pw, ph);
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 4.5;
+    ctx.strokeRect(px, py, pw, ph);
+    ctx.strokeStyle = COLORS.magenta;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(px + 6, py + 6, pw - 12, ph - 12);
+  } else {
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(px + 9, py + 9, pw, ph);
+    ctx.fillStyle = '#F5F0E2';
+    ctx.fillRect(px, py, pw, ph);
+    ctx.strokeStyle = '#090A0D';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(px, py, pw, ph);
+  }
 
-  // Newspaper Masthead Bar: 湘南深夜早报 · 终电号外
-  ctx.fillStyle = '#090A0D';
-  ctx.fillRect(px + 14, py + 12, pw - 28, 42);
-  ctx.fillStyle = COLORS.magenta;
-  ctx.fillRect(px + 14, py + 12, 92, 42);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '900 20px sans-serif';
+  // Top Yellow-Black Hazard Caution Tape across Collector Hard/EX Newspapers!
+  if (isGodEdition || isHellEdition) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(px + 2, py + 2, pw - 4, 8);
+    ctx.clip();
+    ctx.fillStyle = COLORS.yellow;
+    ctx.fillRect(px + 2, py + 2, pw - 4, 8);
+    ctx.fillStyle = '#090A0D';
+    for (let tx = px - 12; tx < px + pw + 12; tx += 22) {
+      ctx.beginPath();
+      ctx.moveTo(tx, py + 10);
+      ctx.lineTo(tx + 10, py + 10);
+      ctx.lineTo(tx + 18, py + 2);
+      ctx.lineTo(tx + 8, py + 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Giant Subtle Manga Watermark Kanji inside Hard/EX Sheet
+  if (isGodEdition || isHellEdition) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(px + 8, py + 10, pw - 16, ph - 18);
+    ctx.clip();
+    ctx.translate(px + pw * 0.72, py + ph * 0.64);
+    ctx.rotate(-0.18);
+    ctx.fillStyle = isGodEdition ? 'rgba(255, 210, 30, 0.055)' : 'rgba(255, 46, 99, 0.055)';
+    ctx.font = '900 186px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(isGodEdition ? '神罚' : resultDm.pactCount >= 4 ? '炼狱' : '噩梦', 0, 56);
+    ctx.restore();
+  }
+
+  // Newspaper Masthead Bar: 湘南深夜早报 · 终电号外 (upgrades to Foil Edition!)
+  const mastY = py + (isGodEdition || isHellEdition ? 15 : 12);
+  ctx.fillStyle = isGodEdition ? '#191D2B' : '#090A0D';
+  ctx.fillRect(px + 14, mastY, pw - 28, 42);
+  if (isGodEdition) {
+    ctx.strokeStyle = COLORS.yellow;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(px + 14, mastY, pw - 28, 42);
+  }
+  ctx.fillStyle = isGodEdition ? COLORS.yellow : COLORS.magenta;
+  ctx.fillRect(px + 14, mastY, 102, 42);
+  ctx.fillStyle = isGodEdition ? '#090A0D' : '#FFFFFF';
+  ctx.font = isGodEdition ? '900 18px sans-serif' : '900 20px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('号 外', px + 60, py + 40);
+  ctx.fillText(isGodEdition ? '神罚特刊' : isHellEdition ? '紧急号外' : '号 外', px + 65, mastY + 28);
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#FAF8F2';
-  ctx.font = '900 24px sans-serif';
-  ctx.fillText('湘 南 深 夜 早 报', px + 120, py + 41);
+  ctx.fillStyle = isGodEdition ? COLORS.yellow : '#FAF8F2';
+  ctx.font = '900 23px sans-serif';
+  const paperName =
+    state.route === 'shinjuku' && state.victory
+      ? isGodEdition
+        ? '新 宿 深 夜 号 外 · 传 说'
+        : '新 宿 深 夜 号 外'
+      : isGodEdition
+      ? '湘 南 深 夜 早 报 · 传 说'
+      : '湘 南 深 夜 早 报';
+  ctx.fillText(paperName, px + 128, mastY + 29);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = COLORS.yellow;
-  ctx.font = '900 12px monospace';
+  ctx.fillStyle = isGodEdition ? COLORS.cyan : resultDm.enabled ? COLORS.yellow : COLORS.yellow;
+  ctx.font = '900 11.5px monospace';
   ctx.fillText(
-    `23:59 终电特刊 · ${state.mode === 'blitz' ? '60s试炼' : '主线6站'} · ${report.styleTag}`,
+    `23:59 终电特刊 · ${state.mode === 'blitz' ? '60s试炼' : '主线6站'}${
+      resultDm.enabled ? ` · 🔥${resultDm.shortBadge} ×${resultDm.billMult.toFixed(2)}` : ''
+    } · ${report.styleTag}`,
     px + pw - 24,
-    py + 38
+    mastY + 26,
+    pw - 360
   );
 
-  // Giant Dynamic Tabloid Headline!
+  // Giant Dynamic Tabloid Headline (clamped cleanly left of the oversized Clear Grade Starburst!)
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#090A0D';
-  ctx.font = '900 22px sans-serif';
-  ctx.fillText(report.headline, px + 18, py + 84);
-  ctx.fillStyle = '#3C4454';
-  ctx.font = '800 12.5px sans-serif';
-  ctx.fillText(report.sub, px + 18, py + 104);
+  ctx.fillStyle = isGodEdition ? '#FAF8F2' : '#090A0D';
+  ctx.font = '900 21.5px sans-serif';
+  ctx.fillText(report.headline, px + 18, py + 86, pw - 142);
+  ctx.fillStyle = isGodEdition ? COLORS.yellow : '#3C4454';
+  ctx.font = '800 12.2px sans-serif';
+  ctx.fillText(report.sub, px + 18, py + 106, pw - 142);
 
-  ctx.fillStyle = '#090A0D';
-  ctx.fillRect(px + 16, py + 114, pw - 32, 3);
+  ctx.fillStyle = isGodEdition ? COLORS.yellow : '#090A0D';
+  ctx.fillRect(px + 16, py + 116, pw - 32, 3);
 
   // LEFT COLUMN: 5 DISTINCT HIGH-CRAFT SHONEN JUMP MANGA FRONT-PAGE ILLUSTRATIONS!
   const imgX = px + 18;
-  const imgY = py + 126;
+  const imgY = py + 128;
   const imgW = 304;
-  const imgH = 230;
+  const imgH = 228;
   ctx.save();
   ctx.beginPath();
   ctx.rect(imgX, imgY, imgW, imgH);
@@ -9197,20 +11831,26 @@ function drawResultOverlay(ctx, state, pointer) {
   ctx.fillStyle = COLORS.yellow;
   ctx.font = '900 11px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('▲ 现场直击：平冢站 04 号月台深夜实拍', imgX + imgW * 0.5, imgY + imgH - 9);
+  ctx.fillText(
+    state.route === 'shinjuku' && state.mode === 'mainline'
+      ? '▲ 现场直击：新宿歌舞伎町站台深夜实拍'
+      : '▲ 现场直击：平冢站 04 号月台深夜实拍',
+    imgX + imgW * 0.5,
+    imgY + imgH - 9
+  );
   ctx.restore();
-  ctx.strokeStyle = '#090A0D';
+  ctx.strokeStyle = isGodEdition ? COLORS.yellow : '#090A0D';
   ctx.lineWidth = 3.5;
   ctx.strokeRect(imgX, imgY, imgW, imgH);
 
   drawHankoStamp(
     ctx,
-    imgX + imgW - 32,
-    imgY + 34,
-    28,
-    state.victory ? '准点' : '停运',
+    imgX + imgW - 34,
+    imgY + 36,
+    resultDm.enabled && state.victory ? 32 : 28,
+    state.victory ? (resultDm.enabled ? resultDm.stamp : '准点') : '停运',
     -0.24,
-    COLORS.magenta
+    isGodEdition ? COLORS.yellow : COLORS.magenta
   );
 
   // ★ NEW RECORD!! yellow-ink stamp when player breaks any personal best!
@@ -9241,87 +11881,132 @@ function drawResultOverlay(ctx, state, pointer) {
     ['当身弹反 / 瞬步押込', `${state.parryCount} 次 / ${state.shunpoCount || 0} 次`],
     ['最高连击 / 最大乱斗球', `${state.maxCombo} 连击 / ×${state.maxBrawlBall || 1} 人球`],
     ['晚点次数 / 受击次数', `遅延 ${state.delayCount || 0} 次 / 受击 ${state.damageTakenCount} 次`],
-    ['推定设施復旧费（账单）', `¥${state.repairBillYen.toLocaleString('en-US')}`],
+    [
+      resultDm.enabled ? `推定设施復旧费（含${resultDm.shortBadge} ×${resultDm.billMult.toFixed(2)}）` : '推定设施復旧费（账单）',
+      `¥${state.repairBillYen.toLocaleString('en-US')}`,
+    ],
   ];
 
   for (let i = 0; i < stats.length; i++) {
     const sy = imgY + i * 33;
     const isBill = i === 5;
-    ctx.fillStyle = isBill ? '#090A0D' : i % 2 === 0 ? '#EBE4D2' : '#F5F0E2';
+    ctx.fillStyle = isBill
+      ? isGodEdition
+        ? COLORS.magenta
+        : '#090A0D'
+      : isGodEdition
+      ? i % 2 === 0
+        ? '#1A2030'
+        : '#141926'
+      : i % 2 === 0
+      ? '#EBE4D2'
+      : '#F5F0E2';
     ctx.fillRect(rx, sy, rw, 28);
-    ctx.strokeStyle = isBill ? COLORS.magenta : '#C2B9A3';
-    ctx.lineWidth = isBill ? 2.4 : 1.2;
+    ctx.strokeStyle = isBill
+      ? isGodEdition
+        ? COLORS.yellow
+        : COLORS.magenta
+      : isGodEdition
+      ? '#2F3A52'
+      : '#C2B9A3';
+    ctx.lineWidth = isBill ? 2.6 : 1.2;
     ctx.strokeRect(rx, sy, rw, 28);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = isBill ? COLORS.yellow : '#3D4657';
+    ctx.fillStyle = isBill ? COLORS.yellow : isGodEdition ? '#C9D3E6' : '#3D4657';
     ctx.font = '800 12px sans-serif';
-    ctx.fillText(stats[i][0], rx + 10, sy + 18);
+    ctx.fillText(stats[i][0], rx + 10, sy + 18, rw * 0.62);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = isBill ? COLORS.yellow : '#090A0D';
-    ctx.font = '900 13.5px monospace';
+    ctx.fillStyle = isBill ? (isGodEdition ? '#FFFFFF' : COLORS.yellow) : isGodEdition ? COLORS.yellow : '#090A0D';
+    ctx.font = isBill ? '900 14.5px monospace' : '900 13.5px monospace';
     ctx.fillText(stats[i][1], rx + rw - 10, sy + 18);
   }
 
   // Stationmaster Handwritten Quote Box below stats
-  const qy = imgY + 202;
-  ctx.fillStyle = '#090A0D';
-  ctx.fillRect(rx, qy, rw, 36);
-  ctx.fillStyle = COLORS.yellow;
-  ctx.fillRect(rx, qy, 6, 36);
+  const qy = imgY + 200;
+  ctx.fillStyle = isGodEdition ? '#1A1320' : '#090A0D';
+  ctx.fillRect(rx, qy, rw, 34);
+  if (isGodEdition) {
+    ctx.strokeStyle = COLORS.yellow;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(rx, qy, rw, 34);
+  }
+  ctx.fillStyle = isGodEdition ? COLORS.magenta : COLORS.yellow;
+  ctx.fillRect(rx, qy, 6, 34);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#FAF8F2';
   ctx.font = '800 11.5px sans-serif';
-  ctx.fillText(`📻 站长评语：${report.quote}`, rx + 14, qy + 22);
+  ctx.fillText(`📻 站长评语：${report.quote}`, rx + 14, qy + 21, rw - 24);
 
-  // BOTTOM FULL-WIDTH STRIP: Earned Badges + Build Summary
-  const by = imgY + imgH + 14;
-  ctx.fillStyle = '#090A0D';
+  // BOTTOM FULL-WIDTH STRIP: Earned Badges + Build & Pact Summary
+  const by = imgY + imgH + 13;
+  ctx.fillStyle = isGodEdition ? COLORS.yellow : '#090A0D';
   ctx.fillRect(px + 18, by, pw - 36, 2);
 
   const badges = evaluateAchievements(state);
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#090A0D';
+  ctx.fillStyle = isGodEdition ? COLORS.yellow : '#090A0D';
   ctx.font = '900 12.5px sans-serif';
   ctx.fillText('【本局站务表彰】', px + 18, by + 22);
 
   if (badges.length === 0) {
-    ctx.fillStyle = '#5B6478';
+    ctx.fillStyle = isGodEdition ? '#98A4BC' : '#5B6478';
     ctx.font = '700 12px sans-serif';
     ctx.fillText('暂未解锁特殊勋章（试试全员塞门、5 次弹反或拆毁百万设施！）', px + 132, by + 22);
   } else {
     let bx = px + 132;
     for (let i = 0; i < Math.min(badges.length, 4); i++) {
       const bd = badges[i];
-      ctx.fillStyle = '#090A0D';
+      ctx.fillStyle = isGodEdition ? '#1A2030' : '#090A0D';
       ctx.fillRect(bx, by + 6, 156, 24);
+      if (isGodEdition) {
+        ctx.strokeStyle = bd.color;
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(bx, by + 6, 156, 24);
+      }
       ctx.fillStyle = bd.color;
       ctx.fillRect(bx, by + 6, 5, 24);
       ctx.fillStyle = bd.color;
       ctx.font = '900 11.5px sans-serif';
-      ctx.fillText(`★ ${bd.title}`, bx + 11, by + 22);
+      ctx.fillText(`★ ${bd.title}`, bx + 11, by + 22, 140);
       bx += 164;
     }
   }
 
-  ctx.fillStyle = '#EBE4D2';
-  ctx.fillRect(px + 18, by + 38, pw - 36, 30);
-  ctx.strokeStyle = '#C2B9A3';
-  ctx.lineWidth = 1.4;
-  ctx.strokeRect(px + 18, by + 38, pw - 36, 30);
-  ctx.fillStyle = '#090A0D';
-  ctx.font = '900 12px sans-serif';
-  ctx.fillText(
-    '【签署批条构筑】 ' +
-      (state.perkOrder.length > 0
-        ? state.perkOrder.map((id) => PERK_BY_ID[id]?.name || id).join('  +  ')
-        : '无'),
-    px + 28,
-    by + 57
-  );
+  ctx.fillStyle = isGodEdition ? '#171C2A' : '#EBE4D2';
+  ctx.fillRect(px + 18, by + 36, pw - 36, 36);
+  ctx.strokeStyle = isGodEdition ? COLORS.yellow : '#C2B9A3';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(px + 18, by + 36, pw - 36, 36);
 
-  // 3 Action Buttons: Save Front-Page PNG + Retry + Back to Title
+  const perkLine =
+    '【签署批条构筑】 ' +
+    (state.perkOrder.length > 0
+      ? state.perkOrder.map((id) => PERK_BY_ID[id]?.name || id).join(' + ')
+      : '无');
+  if (resultDm.enabled) {
+    const pactLine =
+      resultDm.activeIds.length > 0
+        ? `【残業协议 · ${resultDm.badge}】 ` +
+          resultDm.activeIds.map((id) => HARD_PACT_BY_ID[id]?.name.split(' · ')[0] || id).join(' + ')
+        : `【残業协议 · ${resultDm.badge}】 基础高难 A（未挂额外条约）`;
+    ctx.fillStyle = isGodEdition ? '#FAF8F2' : '#090A0D';
+    ctx.font = '900 11px sans-serif';
+    ctx.fillText(perkLine, px + 28, by + 51, pw - 56);
+    ctx.fillStyle = isGodEdition ? COLORS.yellow : '#B8133E';
+    ctx.font = '900 10.5px sans-serif';
+    ctx.fillText(pactLine, px + 28, by + 66, pw - 56);
+  } else {
+    ctx.fillStyle = '#090A0D';
+    ctx.font = '900 12px sans-serif';
+    ctx.fillText(perkLine, px + 28, by + 58, pw - 56);
+  }
+
+  // OVERSIZED SLANTED MANGA CLEAR GRADE STARBURST ("EX" / "SSS" / "SS" / "S" / "A" / "KO")!
+  drawClearGradeBurst(ctx, px + pw - 60, py + 86, grade, t);
+
+  // 3 Skewed Persona/Trigger-Style Comic Action Buttons: Save PNG + Retry + Back to Title
   const boxes = getUiHitboxes(state);
   const labels = ['📸 保存头版 PNG', '[ R ] 再来一局', '[ ESC ] 返回标题'];
   const colors = [COLORS.magenta, COLORS.yellow, COLORS.cyan];
@@ -9330,17 +12015,24 @@ function drawResultOverlay(ctx, state, pointer) {
     const hov = isHovered(b, pointer);
     const ox = hov ? -3 : 0;
     const oy = hov ? -3 : 0;
-    ctx.fillStyle = COLORS.black;
-    ctx.fillRect(b.x + 6, b.y + 6, b.w, b.h);
-    ctx.fillStyle = hov ? colors[i] : '#141720';
-    ctx.fillRect(b.x + ox, b.y + oy, b.w, b.h);
-    ctx.strokeStyle = colors[i];
-    ctx.lineWidth = 3;
-    ctx.strokeRect(b.x + ox, b.y + oy, b.w, b.h);
+    const cx = b.x + b.w * 0.5;
+    const cy = b.y + b.h * 0.5;
+    ctx.save();
+    ctx.translate(cx + ox, cy + oy);
+    ctx.transform(1, 0, -0.14, 1, 0, 0);
+    ctx.fillStyle = '#090A0D';
+    ctx.fillRect(-b.w * 0.5 + 6, -b.h * 0.5 + 6, b.w, b.h);
+    ctx.fillStyle = hov ? colors[i] : isGodEdition && i === 0 ? COLORS.magenta : '#141720';
+    ctx.fillRect(-b.w * 0.5, -b.h * 0.5, b.w, b.h);
+    ctx.strokeStyle = isGodEdition && i === 0 ? COLORS.yellow : colors[i];
+    ctx.lineWidth = 3.2;
+    ctx.strokeRect(-b.w * 0.5, -b.h * 0.5, b.w, b.h);
+    ctx.transform(1, 0, 0.14, 1, 0, 0);
     ctx.textAlign = 'center';
-    ctx.fillStyle = hov ? '#090A0D' : colors[i];
-    ctx.font = '900 17px sans-serif';
-    ctx.fillText(labels[i], b.x + ox + b.w * 0.5, b.y + oy + 33);
+    ctx.fillStyle = hov ? '#090A0D' : isGodEdition && i === 0 ? COLORS.yellow : colors[i];
+    ctx.font = '900 16.5px sans-serif';
+    ctx.fillText(labels[i], 0, 6);
+    ctx.restore();
   }
 
   drawReticle(ctx, pointer, null);
