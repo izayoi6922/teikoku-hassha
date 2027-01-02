@@ -1,11 +1,22 @@
 import { T } from './tuning.js';
-import { CROSS_SYNERGIES, HARD_PACTS, HARD_PACT_BY_ID, PERK_BY_ID, getDifficultyMeta } from './defs.js';
+import {
+  BADGE_BY_ID,
+  CROSS_SYNERGIES,
+  DEFAULT_SETTINGS,
+  HARD_PACTS,
+  HARD_PACT_BY_ID,
+  PERK_BY_ID,
+  PLAYER_SKINS,
+  getDifficultyMeta,
+} from './defs.js';
 import {
   applyPerkChoice,
   createInitialState,
   cycleSandboxAnomaly,
+  loadStation,
   rerollDraft,
   resetState,
+  setupDojoPreset,
   spawnCrate,
   spawnEnemy,
   spawnExtinguisher,
@@ -19,12 +30,25 @@ import { createInput } from './input.js';
 import { stepSim } from './sim.js';
 import { createVfx, resetVfx, consumeSimEvents, updateVfx, triggerStageTransition } from './vfx.js';
 import { getUiHitboxes, renderFrame } from './render.js';
+import { createMetaUi, evaluateBadgeUnlocks } from './meta_ui.js';
+import {
+  COMIC_SHELF_ORDER,
+  advanceComic,
+  createComicPlayer,
+  getComicChapterBoxes,
+  getComicSkipBox,
+  renderComicOverlay,
+  skipComic,
+  startComicEpisode,
+  updateComic,
+} from './comic.js';
 
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
 const stageShell = document.querySelector('.stage-shell');
 const canvasFrame = document.querySelector('.canvas-frame');
 const devlogToggle = document.getElementById('devlog-toggle');
+const settingsToggle = document.getElementById('settings-toggle');
 const devlogDrawer = document.getElementById('devlog-drawer');
 const devlogClose = document.getElementById('devlog-close');
 const pauseOverlay = document.getElementById('pause-overlay');
@@ -71,7 +95,133 @@ syncCanvasDpr();
 const audio = createAudio();
 const state = createInitialState();
 const vfx = createVfx();
+const comicPlayer = createComicPlayer();
 const input = createInput(canvas, () => audio.unlock());
+
+const META_STORAGE_KEY = 'teikoku_v14_meta_v1';
+let uiInputLockTimer = 0;
+
+function loadV14Meta() {
+  try {
+    const raw = localStorage.getItem(META_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed.comicSeen)) {
+        state.comicSeen = new Set(parsed.comicSeen);
+      }
+      if (Array.isArray(parsed.unlockedSkins)) {
+        state.unlockedSkins = new Set(['default', ...parsed.unlockedSkins]);
+      }
+      if (typeof parsed.equippedSkin === 'string' && state.unlockedSkins.has(parsed.equippedSkin)) {
+        state.equippedSkin = parsed.equippedSkin;
+      }
+      if (Array.isArray(parsed.unlockedBadges)) {
+        state.unlockedBadges = new Set(['none', ...parsed.unlockedBadges]);
+      }
+      if (typeof parsed.equippedBadge === 'string' && state.unlockedBadges.has(parsed.equippedBadge)) {
+        state.equippedBadge = parsed.equippedBadge;
+      }
+      if (parsed.settings && typeof parsed.settings === 'object') {
+        state.settings = {
+          shakeScale:
+            typeof parsed.settings.shakeScale === 'number'
+              ? parsed.settings.shakeScale
+              : DEFAULT_SETTINGS.shakeScale,
+          cleanVfx: Boolean(parsed.settings.cleanVfx),
+          showTimingBar: Boolean(parsed.settings.showTimingBar),
+          keybinds: {
+            ...DEFAULT_SETTINGS.keybinds,
+            ...(parsed.settings.keybinds || {}),
+          },
+        };
+      }
+      if (parsed.codex && typeof parsed.codex === 'object') {
+        state.codex = {
+          seen: parsed.codex.seen || {},
+          ko: parsed.codex.ko || {},
+          hurtBy: parsed.codex.hurtBy || {},
+          synergies: Array.isArray(parsed.codex.synergies) ? parsed.codex.synergies : [],
+          totalDoorKOs: Number(parsed.codex.totalDoorKOs) || 0,
+          clearedRoutes: Array.isArray(parsed.codex.clearedRoutes) ? parsed.codex.clearedRoutes : [],
+        };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  input.setKeybinds(state.settings.keybinds);
+}
+
+function saveV14Meta() {
+  try {
+    localStorage.setItem(
+      META_STORAGE_KEY,
+      JSON.stringify({
+        comicSeen: Array.from(state.comicSeen || []),
+        unlockedSkins: Array.from(state.unlockedSkins || ['default']),
+        equippedSkin: state.equippedSkin || 'default',
+        unlockedBadges: Array.from(state.unlockedBadges || ['none']),
+        equippedBadge: state.equippedBadge || 'none',
+        settings: state.settings || DEFAULT_SETTINGS,
+        codex: state.codex || {},
+      })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const metaUi = createMetaUi({
+  state,
+  input,
+  audio,
+  onSaveMeta: saveV14Meta,
+  onSettingsChanged: () => {
+    input.setKeybinds(state.settings.keybinds);
+  },
+});
+
+if (settingsToggle) {
+  settingsToggle.addEventListener('click', () => {
+    audio.unlock();
+    if (metaUi.isOpen()) metaUi.closeAll();
+    else metaUi.openSettings();
+  });
+}
+
+function unlockSkin(skinId) {
+  if (!state.unlockedSkins) state.unlockedSkins = new Set(['default']);
+  if (!state.unlockedSkins.has(skinId)) {
+    state.unlockedSkins.add(skinId);
+    saveV14Meta();
+    return true;
+  }
+  return false;
+}
+
+function openComic(episodeId, onDone, options = {}) {
+  input.resetBuffers();
+  uiInputLockTimer = Math.max(uiInputLockTimer, 0.2);
+  startComicEpisode(
+    comicPlayer,
+    episodeId,
+    () => {
+      input.resetBuffers();
+      uiInputLockTimer = Math.max(uiInputLockTimer, 0.24);
+      if (onDone) onDone();
+    },
+    options
+  );
+}
+
+loadV14Meta();
+// Startup 2-Page Motion Comic Prelude before Title Screen on very first visit!
+if (!state.comicSeen.has('opening_prelude')) {
+  openComic('opening_prelude', () => {
+    state.comicSeen.add('opening_prelude');
+    saveV14Meta();
+  });
+}
 input.bindTouchDeck({
   stickZone: document.getElementById('touch-stick-zone'),
   stickBase: document.getElementById('touch-stick-base'),
@@ -132,9 +282,11 @@ function syncViewportLayout() {
   }
 
   const isSoftLandscape = document.body.classList.contains('soft-landscape');
-  const isCoarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-  const isMobileLandscape = !isSoftLandscape && vw > vh && (isCoarse || vh <= 540);
-  const isMobilePortrait = !isSoftLandscape && vw <= vh && (isCoarse || vw <= 760);
+  const isTouchMobile = Boolean(
+    window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches
+  );
+  const isMobileLandscape = !isSoftLandscape && vw > vh && isTouchMobile;
+  const isMobilePortrait = !isSoftLandscape && vw <= vh && isTouchMobile;
 
   let padL = 0;
   let padR = 0;
@@ -274,23 +426,57 @@ function loadArcadeRecords() {
   return { bestMainlineSec: null, bestCombo: 0, bestBillYen: 0, clears: 0, bestHardLevel: 0 };
 }
 
+let recordsCommittedForRun = false;
+
 function commitArcadeRecords(st) {
+  if (recordsCommittedForRun) return;
+  recordsCommittedForRun = true;
   st.newRecords = [];
-  if (st.mode === 'sandbox' || st.mode === 'tutorial') return;
+  if (st.mode === 'sandbox' || st.mode === 'tutorial' || st.mode === 'dojo') return;
   const rec = st.records || loadArcadeRecords();
   const broken = [];
-  if (st.mode === 'mainline' && st.victory) {
-    rec.clears += 1;
+  if (st.codex) {
+    for (let i = 0; i < CROSS_SYNERGIES.length; i++) {
+      const syn = CROSS_SYNERGIES[i];
+      if (
+        Array.isArray(syn.requires) &&
+        syn.requires.every((pid) => st.perks && st.perks.has(pid)) &&
+        !st.codex.synergies.includes(syn.id)
+      ) {
+        st.codex.synergies.push(syn.id);
+      }
+    }
+  }
+  if ((st.mode === 'mainline' || st.mode === 'boss_rush') && st.victory) {
+    if (st.mode === 'mainline') {
+      rec.clears = (rec.clears || 0) + 1;
+      if (st.codex && !st.codex.clearedRoutes.includes(st.route)) {
+        st.codex.clearedRoutes.push(st.route);
+      }
+      if (rec.bestMainlineSec === null || st.runTimeSec < rec.bestMainlineSec) {
+        rec.bestMainlineSec = Number(st.runTimeSec.toFixed(1));
+        broken.push('最速通关');
+      }
+    } else {
+      rec.bossRushClears = (rec.bossRushClears || 0) + 1;
+      if (st.codex && !st.codex.clearedRoutes.includes('boss_rush')) {
+        st.codex.clearedRoutes.push('boss_rush');
+      }
+      broken.push('Boss Rush 制霸');
+    }
     if (st.hardMode) {
+      rec.hardClears = (rec.hardClears || 0) + 1;
+      if (st.codex && !st.codex.clearedRoutes.includes('hard')) {
+        st.codex.clearedRoutes.push('hard');
+      }
       const dm = getDifficultyMeta(st.hardMode, st.hardPacts);
       if (dm.level > (rec.bestHardLevel || 0)) {
         rec.bestHardLevel = dm.level;
         broken.push(dm.shortBadge);
       }
-    }
-    if (rec.bestMainlineSec === null || st.runTimeSec < rec.bestMainlineSec) {
-      rec.bestMainlineSec = Number(st.runTimeSec.toFixed(1));
-      broken.push('最速通关');
+      if (dm.pactCount >= HARD_PACTS.length && unlockSkin('god_ex_gloves')) {
+        broken.push('解锁神罚EX皮肤');
+      }
     }
   }
   if (st.maxCombo > rec.bestCombo && st.maxCombo >= 5) {
@@ -302,21 +488,27 @@ function commitArcadeRecords(st) {
     broken.push('最高账单');
   }
   st.records = rec;
+  const newBadges = evaluateBadgeUnlocks(st);
+  for (let i = 0; i < newBadges.length; i++) {
+    const b = BADGE_BY_ID[newBadges[i]];
+    if (b) broken.push(`解锁工牌:${b.name}`);
+  }
   st.newRecords = broken;
   try {
     localStorage.setItem(RECORDS_STORAGE_KEY, JSON.stringify(rec));
   } catch {
     // Ignore storage write failure
   }
+  saveV14Meta();
 }
 
 state.records = loadArcadeRecords();
+evaluateBadgeUnlocks(state);
 state.newRecords = [];
 let lastTimeMs = performance.now();
 let fpsSmooth = 60;
 let lastRenderedStation = 0;
 let prevScreen = state.screen;
-let uiInputLockTimer = 0;
 
 const CONTRAST_MODES = [
   { id: 'standard', label: '标准', cls: '' },
@@ -675,7 +867,13 @@ if (devlogClose) {
   });
 }
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'KeyN' && !e.repeat) {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (metaUi.isOpen()) return;
+  if (e.code === 'KeyO' && !e.repeat) {
+    e.preventDefault();
+    audio.unlock();
+    metaUi.openSettings();
+  } else if (e.code === 'KeyN' && !e.repeat) {
     e.preventDefault();
     audio.unlock();
     setDevlogOpen(!devlogOpen);
@@ -687,7 +885,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     audio.unlock();
     cycleContrastMode();
-  } else if (e.code === 'KeyH' && !e.repeat && state.screen === 'title' && !devlogOpen) {
+  } else if (e.code === 'KeyH' && !e.repeat && state.screen === 'title' && !devlogOpen && !comicPlayer.active) {
     e.preventDefault();
     audio.unlock();
     setDifficultyOpen(!difficultyOpen);
@@ -701,7 +899,7 @@ window.addEventListener('keydown', (e) => {
     } else if (pauseOpen) {
       e.preventDefault();
       setPauseOpen(false);
-    } else if (state.screen === 'playing') {
+    } else if (state.screen === 'playing' && !comicPlayer.active) {
       e.preventDefault();
       setPauseOpen(true);
     }
@@ -723,9 +921,10 @@ window.addEventListener('keydown', (e) => {
 
 function restartGame() {
   setPauseOpen(false);
-  resetState(state);
+  recordsCommittedForRun = false;
   state.records = loadArcadeRecords();
   state.newRecords = [];
+  resetState(state);
   resetVfx(vfx);
   input.resetBuffers();
   accumulator = 0;
@@ -749,17 +948,18 @@ function goToTitle() {
   uiInputLockTimer = 0;
 }
 
-function beginMode(mode) {
+function launchModeNow(mode) {
   setPauseOpen(false);
+  recordsCommittedForRun = false;
   if (mode !== 'sandbox') {
     debugEnabled = false;
     state.godMode = false;
   }
   state.titleDash = null;
   state.titleShatter = null;
-  startRun(state, mode);
   state.records = loadArcadeRecords();
   state.newRecords = [];
+  startRun(state, mode);
   resetVfx(vfx);
   input.resetBuffers();
   accumulator = 0;
@@ -767,6 +967,21 @@ function beginMode(mode) {
   prevScreen = state.screen;
   uiInputLockTimer = state.screen === 'draft' ? 0.35 : 0;
   audio.playDraftPick();
+}
+
+function beginMode(mode) {
+  if (mode === 'mainline' && !state.comicSeen.has('mainline_launch')) {
+    setPauseOpen(false);
+    state.titleDash = null;
+    state.titleShatter = null;
+    openComic('mainline_launch', () => {
+      state.comicSeen.add('mainline_launch');
+      saveV14Meta();
+      launchModeNow('mainline');
+    });
+    return;
+  }
+  launchModeNow(mode);
 }
 
 function getSpawnPoint() {
@@ -1052,13 +1267,37 @@ function updateTitlePlayableHero(rawDt) {
           setDifficultyOpen(true);
           return;
         }
+        if (boxes[i].id === 'open_wardrobe') {
+          audio.playDraftPick();
+          metaUi.openWardrobe();
+          return;
+        }
+        if (boxes[i].id === 'open_codex') {
+          audio.playDraftPick();
+          metaUi.openCodex();
+          return;
+        }
+        if (boxes[i].id === 'open_comic_replay') {
+          const epId = COMIC_SHELF_ORDER[0];
+          openComic(epId, null, { fromShelf: true });
+          return;
+        }
+        if (boxes[i].id === 'open_settings') {
+          audio.playDraftPick();
+          metaUi.openSettings();
+          return;
+        }
         const mode =
           boxes[i].id === 'start_mainline'
             ? 'mainline'
             : boxes[i].id === 'start_blitz'
             ? 'blitz'
+            : boxes[i].id === 'start_boss_rush'
+            ? 'boss_rush'
             : boxes[i].id === 'start_tutorial'
             ? 'tutorial'
+            : boxes[i].id === 'start_dojo'
+            ? 'dojo'
             : 'sandbox';
         triggerTitlePortalSmash(mode, boxes[i]);
         return;
@@ -1091,13 +1330,38 @@ function handleMenuAndDraftInput() {
             setDifficultyOpen(true);
             return true;
           }
+          if (boxes[j].id === 'open_wardrobe') {
+            audio.playDraftPick();
+            metaUi.openWardrobe();
+            return true;
+          }
+          if (boxes[j].id === 'open_codex') {
+            audio.playDraftPick();
+            metaUi.openCodex();
+            return true;
+          }
+          if (boxes[j].id === 'open_comic_replay') {
+            audio.playDraftPick();
+            const epId = COMIC_SHELF_ORDER[0];
+            openComic(epId, null, { fromShelf: true });
+            return true;
+          }
+          if (boxes[j].id === 'open_settings') {
+            audio.playDraftPick();
+            metaUi.openSettings();
+            return true;
+          }
           const mode =
             boxes[j].id === 'start_mainline'
               ? 'mainline'
               : boxes[j].id === 'start_blitz'
               ? 'blitz'
+              : boxes[j].id === 'start_boss_rush'
+              ? 'boss_rush'
               : boxes[j].id === 'start_tutorial'
               ? 'tutorial'
+              : boxes[j].id === 'start_dojo'
+              ? 'dojo'
               : 'sandbox';
           triggerTitlePortalSmash(mode, boxes[j]);
           return true;
@@ -1120,6 +1384,14 @@ function handleMenuAndDraftInput() {
       }
       if (code === 'Digit4' && boxes[3]) {
         triggerTitlePortalSmash('tutorial', boxes[3]);
+        return true;
+      }
+      if (code === 'Digit5' && boxes[5]) {
+        triggerTitlePortalSmash('boss_rush', boxes[5]);
+        return true;
+      }
+      if (code === 'Digit6' && boxes[9]) {
+        triggerTitlePortalSmash('dojo', boxes[9]);
         return true;
       }
     }
@@ -1231,6 +1503,9 @@ function handleMenuAndDraftInput() {
           if (boxes[j].id === 'save_png') {
             audio.playDraftPick();
             downloadNewspaperPng();
+          } else if (boxes[j].id === 'open_breakdown') {
+            audio.playDraftPick();
+            metaUi.openBreakdown();
           } else if (boxes[j].id === 'retry_run') {
             restartGame();
           } else if (boxes[j].id === 'back_title') {
@@ -1250,6 +1525,26 @@ function handleMenuAndDraftInput() {
     return true;
   }
 
+  if (state.screen === 'playing' && state.mode === 'dojo' && clicks.length > 0) {
+    const hasBossInDojo = state.enemies.some((e) => e.alive && e.isBoss);
+    const barTop = hasBossInDojo ? T.WORLD_H - 122 : T.WORLD_H - 64;
+    for (let i = 0; i < clicks.length; i++) {
+      const c = clicks[i];
+      if (c.y >= barTop + 20 && c.y <= barTop + 48) {
+        for (let idx = 0; idx < 5; idx++) {
+          const px = 26 + idx * 109;
+          if (c.x >= px && c.x <= px + 104) {
+            audio.playDraftPick();
+            setupDojoPreset(state, idx);
+            resetVfx(vfx);
+            input.resetBuffers();
+            return true;
+          }
+        }
+      }
+    }
+  }
+
   return false;
 }
 
@@ -1262,6 +1557,20 @@ function handleDebugActions() {
       return;
     } else if (act === 'toggle_mute') {
       audio.toggleMute();
+    } else if (state.mode === 'dojo') {
+      const dojoMap = {
+        spawn_phone: 0,
+        spawn_rusher: 1,
+        spawn_crate: 2,
+        spawn_spinner: 3,
+        spawn_blocker: 4,
+      };
+      if (Object.prototype.hasOwnProperty.call(dojoMap, act)) {
+        audio.playDraftPick();
+        setupDojoPreset(state, dojoMap[act]);
+        resetVfx(vfx);
+        return;
+      }
     } else if (state.mode === 'sandbox') {
       if (act === 'toggle_debug') {
         debugEnabled = !debugEnabled;
@@ -1353,7 +1662,7 @@ function loop(nowMs) {
     fpsSmooth = fpsSmooth * 0.9 + instFps * 0.1;
   }
 
-  if (devlogOpen || pauseOpen || difficultyOpen) {
+  if (devlogOpen || pauseOpen || difficultyOpen || metaUi.isOpen()) {
     // Discard buffered combat inputs while developer notes, pause or difficulty protocol overlay is open
     input.consumeUiEvents();
     input.consumeDebugActions();
@@ -1375,6 +1684,9 @@ function loop(nowMs) {
       audio.isBgmMuted(),
       CONTRAST_MODES[contrastIdx].id
     );
+    if (comicPlayer.active) {
+      renderComicOverlay(ctx, comicPlayer, performance.now() / 1000, input.getPointer());
+    }
     return;
   }
 
@@ -1395,7 +1707,96 @@ function loop(nowMs) {
     uiInputLockTimer = Math.max(0, uiInputLockTimer - rawDt);
   }
 
+  // v1.4 Branch transition comic launcher (Shinjuku / Hakone interlude right before entering new route!)
+  if (state.screen === 'comic' && state.pendingComicId && !comicPlayer.active) {
+    const epId = state.pendingComicId;
+    const nextAction = state.pendingComicNext;
+    state.pendingComicId = null;
+    state.pendingComicNext = null;
+    openComic(epId, () => {
+      state.comicSeen.add(epId);
+      saveV14Meta();
+      if (nextAction && nextAction.type === 'load_station') {
+        loadStation(state, nextAction.index);
+        resetVfx(vfx);
+        lastRenderedStation = state.stationIndex;
+      }
+    });
+  }
+
+  // Handle interactive Motion Comic playback cleanly before gameplay loop!
+  if (comicPlayer.active) {
+    document.body.dataset.screen = 'comic';
+    const { clicks, keyCodes } = input.consumeUiEvents();
+    const snapC = input.consumeSimSnapshot();
+    input.consumeDebugActions();
+    const skipBox = getComicSkipBox();
+    const chapterBoxes = comicPlayer.fromShelf ? getComicChapterBoxes() : [];
+    const wantSkip =
+      keyCodes.includes('Escape') ||
+      clicks.some((c) => hitTestBox(c, skipBox));
+
+    let switchedChapter = false;
+    if (!wantSkip && chapterBoxes.length > 0 && clicks.length > 0) {
+      for (let ci = 0; ci < chapterBoxes.length; ci++) {
+        if (clicks.some((c) => hitTestBox(c, chapterBoxes[ci]))) {
+          audio.playDraftPick();
+          openComic(chapterBoxes[ci].episodeId, null, { fromShelf: true });
+          switchedChapter = true;
+          break;
+        }
+      }
+    }
+
+    if (wantSkip) {
+      skipComic(comicPlayer);
+    } else if (
+      !switchedChapter &&
+      comicPlayer.inputCooldown <= 0 &&
+      (clicks.length > 0 ||
+        keyCodes.includes('Space') ||
+        keyCodes.includes('Enter') ||
+        keyCodes.includes('KeyJ'))
+    ) {
+      advanceComic(comicPlayer, audio);
+    }
+    updateComic(comicPlayer, rawDt, audio);
+    audio.tickBgm('title');
+    ctx.setTransform(canvasDpr, 0, 0, canvasDpr, 0, 0);
+    renderFrame(
+      ctx,
+      state,
+      vfx,
+      input.getPointer(),
+      debugEnabled,
+      audio.isMuted(),
+      Math.round(fpsSmooth),
+      audio.isBgmMuted(),
+      CONTRAST_MODES[contrastIdx].id
+    );
+    renderComicOverlay(ctx, comicPlayer, performance.now() / 1000, input.getPointer());
+    return;
+  }
+
   const blockedByUi = handleMenuAndDraftInput();
+  if (comicPlayer.active) {
+    // Comic was just launched by a Title Screen click -> render immediately without letting title hero double-punch!
+    document.body.dataset.screen = 'comic';
+    ctx.setTransform(canvasDpr, 0, 0, canvasDpr, 0, 0);
+    renderFrame(
+      ctx,
+      state,
+      vfx,
+      input.getPointer(),
+      debugEnabled,
+      audio.isMuted(),
+      Math.round(fpsSmooth),
+      audio.isBgmMuted(),
+      CONTRAST_MODES[contrastIdx].id
+    );
+    renderComicOverlay(ctx, comicPlayer, performance.now() / 1000, input.getPointer());
+    return;
+  }
   if (state.screen === 'title') {
     updateTitlePlayableHero(rawDt);
   } else if (!blockedByUi) {
@@ -1445,6 +1846,27 @@ function loop(nowMs) {
       }
       const events = stepSim(state, snap, T.FIXED_DT);
       if (events.length > 0) {
+        if (state.hardMode && state.mode !== 'sandbox' && state.mode !== 'tutorial') {
+          for (let ei = 0; ei < events.length; ei++) {
+            const ev = events[ei];
+            if (ev.type === 'boss_defeat' || (ev.type === 'door_ko' && ev.isBoss)) {
+              const bk = ev.bossKind || ev.kind || '';
+              let unlockedName = null;
+              if (bk === 'boss_umbrella_ronin' && unlockSkin('umbrella_coat')) unlockedName = '晴天·巨伞青衣';
+              else if (bk === 'boss_champagne_king' && unlockSkin('night_king')) unlockedName = '歌舞伎·夜王黑金装';
+              else if (bk === 'boss_onsen_okami' && unlockSkin('onsen_haori')) unlockedName = '秘汤·温泉羽织';
+              if (unlockedName) {
+                events.push({
+                  type: 'weather_callout',
+                  x: T.WORLD_W * 0.5,
+                  y: 190,
+                  text: `👔 解锁高难皮肤：【${unlockedName}】!!`,
+                  color: '#FFD21E',
+                });
+              }
+            }
+          }
+        }
         consumeSimEvents(vfx, events, audio, state);
       }
       accumulator -= T.FIXED_DT;
@@ -1457,6 +1879,9 @@ function loop(nowMs) {
         (vfx.bossCutin && vfx.bossCutin.timer > 0)
       ) {
         if (state.screen === 'draft' || state.screen === 'result' || state.screen === 'tutorial_done') {
+          if (state.screen === 'result') {
+            commitArcadeRecords(state);
+          }
           input.resetBuffers();
           uiInputLockTimer = Math.max(uiInputLockTimer, 0.42);
           prevScreen = state.screen;

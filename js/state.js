@@ -1,6 +1,10 @@
 import { T } from './tuning.js';
 import {
+  BOSS_RUSH_ROUNDS,
+  DEFAULT_SETTINGS,
+  DOJO_PRESETS,
   ENEMY_DEFS,
+  HAKONE_ANOMALIES,
   PERKS,
   PERK_BY_ID,
   STATIONS,
@@ -8,7 +12,34 @@ import {
   TRAIN_CAR_EVENTS,
   clamp,
   getActiveStation,
+  getRouteStationCount,
 } from './defs.js';
+
+export function createEmptyRunStats() {
+  return {
+    koByLight: 0,
+    koByHeavy: 0,
+    koByParry: 0,
+    koByGrab: 0,
+    koByProp: 0,
+    parryAttempts: 0,
+    parrySuccess: 0,
+    grabCount: 0,
+    stationStartTime: 0,
+    stationDurations: [],
+  };
+}
+
+export function createEmptyCodex() {
+  return {
+    seen: {},
+    ko: {},
+    hurtBy: {},
+    synergies: [],
+    totalDoorKOs: 0,
+    clearedRoutes: [],
+  };
+}
 
 export function getArenaRect(state) {
   if (state && state.stageType === 'train_car') {
@@ -18,6 +49,18 @@ export function getArenaRect(state) {
       minY: T.TRAIN_CAR_MIN_Y,
       maxY: T.TRAIN_CAR_MAX_Y,
       doorX: T.TRAIN_CAR_MAX_X,
+      doorSide: 1,
+    };
+  }
+  if (state && state.doorSide === -1) {
+    const leftDoorX = T.WORLD_W - T.DOOR_ZONE_X; // 112px (mirrored left train bay!)
+    return {
+      minX: leftDoorX,
+      maxX: T.WORLD_W - T.WALL_PAD,
+      minY: T.TOP_HUD_H,
+      maxY: T.WORLD_H - T.WALL_PAD,
+      doorX: leftDoorX,
+      doorSide: -1,
     };
   }
   return {
@@ -26,6 +69,7 @@ export function getArenaRect(state) {
     minY: T.TOP_HUD_H,
     maxY: T.WORLD_H - T.WALL_PAD,
     doorX: T.DOOR_ZONE_X,
+    doorSide: 1,
   };
 }
 
@@ -99,6 +143,7 @@ function createPlayer(maxHp = T.PLAYER_HP) {
     demoOverdriveCharges: 0, // shard_charge: fizz-enchanted glove blasts (max 3)
     shardBurstCooldown: 0, // 1.0s ICD preventing multi-prop chain shard storms
     iframeTimer: 0,
+    shieldCharges: 0, // ☕ Hot-Drink caffeine shield charges (absorbs 1 hit cleanly, works even under no_heal!)
     hurtFlashTimer: 0,
     blindTimer: 0, // flash_streamer camera flash blind-slow!
     parrySuccessFlag: false,
@@ -135,7 +180,45 @@ export function createInitialState() {
     hardPacts: new Set(),
     finalBillApplied: false,
 
-    // v1.3 Branch Routing ('tokyo' | 'shinjuku') + Station Terrain Features
+    // v1.4 Interactive pickups, Hakone terrain, Boss Rush, Skins & Comic state
+    pickups: [],
+    blackEggs: [],
+    doorSide: 1,
+    hakoneGate: null,
+    hakoneTerrain: {
+      hasFootbath: false,
+      hasSwitchback: false,
+      switchbackDir: -1, // -1 = Blue downhill left (bonus!), +1 = Red uphill right (pressure!)
+      switchbackTimer: 10.0,
+      hasGeysers: false,
+      geysers: [],
+      hasBoilingRim: false,
+      boilingRimTimer: 4.5,
+      boilingSteamActive: 0,
+      fogClearedTimer: 0,
+      onsenWave: null,
+    },
+    bossRushDraftsLeft: 0,
+    blitzBossSpawned: false,
+    equippedSkin: 'default',
+    unlockedSkins: new Set(['default']),
+    equippedBadge: 'none',
+    unlockedBadges: new Set(['none']),
+    settings: {
+      shakeScale: DEFAULT_SETTINGS.shakeScale,
+      cleanVfx: DEFAULT_SETTINGS.cleanVfx,
+      showTimingBar: DEFAULT_SETTINGS.showTimingBar,
+      keybinds: { ...DEFAULT_SETTINGS.keybinds },
+    },
+    codex: createEmptyCodex(),
+    runStats: createEmptyRunStats(),
+    dojo: null,
+    timingFeedback: null,
+    pendingComicId: null,
+    pendingComicNext: null,
+    comicSeen: new Set(),
+
+    // v1.3 Branch Routing ('tokyo' | 'shinjuku' | 'hakone') + Station Terrain Features
     route: 'tokyo',
     escalators: [], // { x, y, w, h, dir, speed }
     trackSwitch: null, // Yokohama ST-04 smashable Shinjuku track switch!
@@ -292,6 +375,8 @@ function clearArenaEntities(state, keepPlayerPos = false) {
   state.vendingMachines = [];
   state.glassGates = [];
   state.extinguishers = [];
+  state.pickups = [];
+  state.blackEggs = [];
   state.floorZones = [];
   state.projectiles = [];
   state.bossHazardLeftX = T.WALL_PAD;
@@ -303,6 +388,20 @@ function clearArenaEntities(state, keepPlayerPos = false) {
   state.blackoutTimer = 0;
   state.escalators = [];
   state.trackSwitch = null;
+  state.hakoneGate = null;
+  state.hakoneTerrain = {
+    hasFootbath: false,
+    hasSwitchback: false,
+    switchbackDir: -1,
+    switchbackTimer: 10.0,
+    hasGeysers: false,
+    geysers: [],
+    hasBoilingRim: false,
+    boilingRimTimer: 4.5,
+    boilingSteamActive: 0,
+    fogClearedTimer: 0,
+    onsenWave: null,
+  };
   state.leftExpress = {
     enabled: false,
     state: 'none',
@@ -353,6 +452,11 @@ export function startRun(state, mode = 'mainline') {
   state.blitzSpawnTimer = 0.6;
   state.blitzPropTimer = 5.5;
   state.blitzMidDraftDone = false;
+  state.blitzBossSpawned = false;
+  state.bossRushDraftsLeft = 0;
+  state.doorSide = 1;
+  state.pendingComicId = null;
+  state.pendingComicNext = null;
   state.runTimeSec = 0;
 
   state.perks = new Set();
@@ -398,12 +502,26 @@ export function startRun(state, mode = 'mainline') {
   state.beerDeliveryTimer = 4.5;
   state.colorRushTimer = 0;
   state.tutorial = null;
+  state.dojo = null;
+  state.timingFeedback = null;
+  state.runStats = createEmptyRunStats();
 
   clearArenaEntities(state, false);
 
   if (mode === 'sandbox') {
     state.screen = 'playing';
     populateSandbox(state);
+  } else if (mode === 'dojo') {
+    state.screen = 'playing';
+    state.trainDwellMax = 999;
+    state.trainDwellTimer = 999;
+    state.dojo = {
+      presetIndex: 0,
+      respawnTimer: 0,
+      parryStreak: 0,
+      bestParryStreak: 0,
+    };
+    setupDojoPreset(state, 0);
   } else if (mode === 'tutorial') {
     state.screen = 'playing';
     state.tutorial = {
@@ -423,6 +541,11 @@ export function startRun(state, mode = 'mainline') {
   } else if (mode === 'blitz') {
     populateBlitzStart(state);
     openDraft(state, 'blitz_start');
+  } else if (mode === 'boss_rush') {
+    // v1.4 BOSS RUSH: 3 consecutive opening perk drafts -> escalating 6-Boss Tournament!
+    state.bossRushDraftsLeft = 3;
+    state.draftRerollsLeft = T.DRAFT_REROLLS_PER_RUN + 1;
+    openDraft(state, 'boss_rush_open');
   } else {
     state.screen = 'playing';
     loadStation(state, 0);
@@ -462,13 +585,81 @@ export function setupTutorialStep(state, step) {
   }
 }
 
+export function setupDojoPreset(state, presetIdx = 0) {
+  const idx = ((presetIdx % DOJO_PRESETS.length) + DOJO_PRESETS.length) % DOJO_PRESETS.length;
+  if (!state.dojo) {
+    state.dojo = { presetIndex: idx, respawnTimer: 0, parryStreak: 0, bestParryStreak: 0 };
+  }
+  state.dojo.presetIndex = idx;
+  state.dojo.respawnTimer = 0;
+  clearArenaEntities(state, false);
+  state.doorSide = 1;
+  state.trainDwellMax = 999;
+  state.trainDwellTimer = 999;
+  state.player.x = 240;
+  state.player.y = 355;
+  state.player.vx = 0;
+  state.player.vy = 0;
+  state.player.aimX = 1;
+  state.player.aimY = 0;
+  state.player.hp = state.player.maxHp;
+  state.player.ultCharge = 100;
+
+  if (idx === 0) {
+    // 1: Parry + 绝闪瞬步 drill
+    const r = spawnEnemy(state, 'door_rusher', 610, 355);
+    r.hp = 12;
+    r.maxHp = 12;
+    r.attackCooldown = 0.7;
+  } else if (idx === 1) {
+    // 2: Red vs Blue Yukata Curler drill
+    const y1 = spawnEnemy(state, 'yukata_curler', 610, 325);
+    y1.hp = 10;
+    y1.maxHp = 10;
+    y1.attackCooldown = 0.75;
+    const y2 = spawnEnemy(state, 'yukata_curler', 660, 415);
+    y2.hp = 10;
+    y2.maxHp = 10;
+    y2.curlerBlue = true;
+    y2.attackCooldown = 1.4;
+  } else if (idx === 2) {
+    // 3: Black Egg Deflect drill
+    const m1 = spawnEnemy(state, 'onsen_monkey', 625, 300);
+    m1.hp = 8;
+    m1.maxHp = 8;
+    m1.attackCooldown = 0.55;
+    const m2 = spawnEnemy(state, 'onsen_monkey', 655, 420);
+    m2.hp = 8;
+    m2.maxHp = 8;
+    m2.attackCooldown = 1.25;
+  } else if (idx === 3) {
+    // 4: Grab-Throw, Crate Boss-Interrupt & Brawl-Ball drill
+    const p1 = spawnEnemy(state, 'phone_walker', 440, 355);
+    p1.stunTimer = 2.6;
+    p1.aiState = 'stun';
+    p1.aiTimer = 2.6;
+    spawnEnemy(state, 'phone_walker', 605, 325);
+    spawnEnemy(state, 'luggage_blocker', 635, 405);
+    spawnEnemy(state, 'onsen_monkey', 540, 250);
+    spawnCrate(state, 390, 435);
+    spawnCrate(state, 460, 255);
+  } else {
+    // 5: Boss Armor Break & Door Execute drill
+    const b = spawnEnemy(state, 'boss_drunk_chief', 630, 355);
+    b.attackCooldown = 0.9;
+    spawnCrate(state, 420, 270);
+    spawnCrate(state, 420, 445);
+  }
+}
+
 export function resetState(state) {
   startRun(state, state.mode || 'mainline');
 }
 
-function pickRandomAnomalyId(excludeId = null) {
-  const pool = STATION_ANOMALIES.filter((a) => a.id !== excludeId);
-  const chosen = pool[Math.floor(Math.random() * pool.length)] || STATION_ANOMALIES[0];
+function pickRandomAnomalyId(excludeId = null, route = 'tokyo') {
+  const src = route === 'hakone' ? HAKONE_ANOMALIES : STATION_ANOMALIES;
+  const pool = src.filter((a) => a.id !== excludeId);
+  const chosen = pool[Math.floor(Math.random() * pool.length)] || src[0];
   return chosen.id;
 }
 
@@ -506,7 +697,7 @@ export function applyAnomalyToStation(state, anomalyId, spawnBonusProps = true) 
 }
 
 export function cycleSandboxAnomaly(state) {
-  const ids = [null, ...STATION_ANOMALIES.map((a) => a.id)];
+  const ids = [null, ...STATION_ANOMALIES.map((a) => a.id), ...HAKONE_ANOMALIES.map((a) => a.id)];
   const curIdx = ids.indexOf(state.anomalyId);
   const nextId = ids[(curIdx + 1) % ids.length];
   applyAnomalyToStation(state, nextId, nextId === 'beer_delivery');
@@ -517,7 +708,7 @@ export function startTrainCarStage(state, returnMode = 'draft', forcedEventId = 
   const prevHp = state.player.hp;
   const prevUlt = state.player.ultCharge;
 
-  // Roll a fresh non-repeating Train Car Theme Event (in Sandbox, cycle through all 4!)
+  // Roll a fresh non-repeating Train Car Theme Event (Hakone uses Hakone events first!)
   let chosenEv = forcedEventId;
   if (!chosenEv) {
     if (returnMode === 'sandbox') {
@@ -525,9 +716,13 @@ export function startTrainCarStage(state, returnMode = 'draft', forcedEventId = 
       const curIdx = ids.indexOf(state.trainCarEvent);
       chosenEv = ids[(curIdx + 1) % ids.length];
     } else {
+      const validPool =
+        state.route === 'hakone'
+          ? TRAIN_CAR_EVENTS.filter((ev) => ev.branch === 'hakone')
+          : TRAIN_CAR_EVENTS.filter((ev) => !ev.branch);
       const used = state.trainCarHistory || [];
-      const unused = TRAIN_CAR_EVENTS.filter((ev) => !used.includes(ev.id));
-      const pool = unused.length > 0 ? unused : TRAIN_CAR_EVENTS;
+      const unused = validPool.filter((ev) => !used.includes(ev.id));
+      const pool = unused.length > 0 ? unused : validPool;
       chosenEv = pool[Math.floor(Math.random() * pool.length)].id;
     }
   }
@@ -602,6 +797,37 @@ export function startTrainCarStage(state, returnMode = 'draft', forcedEventId = 
     spawnEnemy(state, 'shoulder_checker', 465, 342);
     spawnEnemy(state, 'shoulder_checker', 565, 285);
     spawnEnemy(state, 'door_rusher', 740, 342);
+  } else if (chosenEv === 'hakone_slope') {
+    // EVENT E (Hakone): Steep Mountain Switchback Tumbler! Yukata Curlers + barrels rolling back and forth!
+    spawnCrate(state, 395, 250);
+    spawnCrate(state, 585, 435);
+    spawnExtinguisher(state, 495, 342);
+    spawnEnemy(state, 'yukata_curler', 470, 260);
+    spawnEnemy(state, 'yukata_curler', 640, 410);
+    spawnEnemy(state, 'selfie_tourist', 555, 340);
+    spawnEnemy(state, 'tripod_railfan', 720, 342);
+  } else if (chosenEv === 'monkey_heist') {
+    // EVENT F (Hakone): Escalating Thieving Monkey Wave! Staggered throwers + tough Alpha Monkey + close-pressure escort!
+    spawnCrate(state, 430, 342);
+    spawnCrate(state, 635, 342);
+    const m1 = spawnEnemy(state, 'onsen_monkey', 395, 240);
+    m1.attackCooldown = 0.25;
+    const m2 = spawnEnemy(state, 'onsen_monkey', 575, 245);
+    m2.attackCooldown = 0.78;
+    const m3 = spawnEnemy(state, 'onsen_monkey', 435, 442);
+    m3.attackCooldown = 1.28;
+    const m4 = spawnEnemy(state, 'onsen_monkey', 705, 432);
+    m4.attackCooldown = 1.75;
+    // Tough Alpha Leader Monkey (4 HP, larger, survives a single egg splash!)
+    const alpha = spawnEnemy(state, 'onsen_monkey', 740, 338);
+    alpha.monkeyAlpha = true;
+    alpha.hp = 4;
+    alpha.maxHp = 4;
+    alpha.r = 20;
+    alpha.attackCooldown = 0.55;
+    // Close-quarters rusher so player can't just stand still mashing right-click!
+    const escort = spawnEnemy(state, 'yukata_curler', 540, 342);
+    escort.attackCooldown = 0.65;
   } else {
     // EVENT D: Bidirectional Pinball Brake! High-elasticity grab poles + fast commuters!
     spawnCrate(state, 420, 240);
@@ -633,21 +859,84 @@ export function loadStation(state, stationIdx) {
   state.colorRushTimer = 0;
 
   clearArenaEntities(state, false);
+  const st = getActiveStation(state, stationIdx);
+  state.doorSide = st.doorSide || 1;
+  state.player.x = state.doorSide === -1 ? 610 : 285;
+  state.player.y = 355;
+  state.player.aimX = state.doorSide;
   state.player.hp = Math.min(state.player.maxHp, prevHp);
   state.player.ultCharge = prevUlt;
 
-  // Pre-finale breather heal entering Station 6 (disabled under B-05 no_heal!)
-  if (stationIdx === STATIONS.length - 1 && !hasHardPact(state, 'no_heal')) {
-    state.player.hp = Math.min(state.player.maxHp, state.player.hp + 2);
+  // Pre-finale breather heal entering Final Station (+2 HP) or between Boss Rush rounds (+1 HP)
+  const totalStations = getRouteStationCount(state);
+  if (
+    ((state.mode === 'mainline' && stationIdx === totalStations - 1) ||
+      (state.mode === 'boss_rush' && stationIdx > 0)) &&
+    !hasHardPact(state, 'no_heal')
+  ) {
+    const healAmt = state.mode === 'boss_rush' ? 1 : 2;
+    state.player.hp = Math.min(state.player.maxHp, state.player.hp + healAmt);
   }
 
-  const st = getActiveStation(state, stationIdx);
   for (let i = 0; i < st.props.length; i++) {
     const pr = st.props[i];
     if (pr.kind === 'crate') spawnCrate(state, pr.x, pr.y);
-    else if (pr.kind === 'vending') spawnVendingMachine(state, pr.x, pr.y);
+    else if (pr.kind === 'vending') spawnVendingMachine(state, pr.x, pr.y, false);
+    else if (pr.kind === 'hot_drink') spawnVendingMachine(state, pr.x, pr.y, true);
     else if (pr.kind === 'glass') spawnGlassGate(state, pr.x, pr.y);
     else if (pr.kind === 'extinguisher') spawnExtinguisher(state, pr.x, pr.y);
+  }
+  // v1.4 Interactive Hot-Drink First-Aid Kiosk on Mid/Late stations (ST-03, ST-05, ST-05B, ST-04W)
+  if (
+    state.mode === 'mainline' &&
+    (st.code === 'ST-03' || st.code === 'ST-05' || st.code === 'ST-05B' || st.code === 'ST-04W')
+  ) {
+    spawnVendingMachine(state, st.code === 'ST-04W' ? 680 : 250, 495, true);
+  }
+
+  // v1.4 ST-01 Hakone Westbound Unlock Gate (appears after clearing mainline or Boss Rush >= 1 time!)
+  if (
+    state.mode === 'mainline' &&
+    stationIdx === 0 &&
+    state.records &&
+    ((state.records.clears || 0) >= 1 || (state.records.bossRushClears || 0) >= 1)
+  ) {
+    state.hakoneGate = {
+      id: state.nextId++,
+      x: T.WALL_PAD + 20,
+      y: 350,
+      hw: 18,
+      hh: 126,
+      hp: 3,
+      maxHp: 3,
+      broken: false,
+      boarded: false,
+      hitFlashTimer: 0,
+    };
+  }
+
+  // v1.4 Hakone Double-Edged Station Terrains (Footbath, Switchback, Geysers, Boiling Rim!)
+  if (st.hasFootbath) {
+    state.hakoneTerrain.hasFootbath = true;
+  }
+  if (st.hasSwitchback) {
+    state.hakoneTerrain.hasSwitchback = true;
+    state.hakoneTerrain.switchbackDir = -1; // Start with Blue downhill left burst!
+    state.hakoneTerrain.switchbackTimer = 10.0;
+  }
+  if (st.hasGeysers) {
+    state.hakoneTerrain.hasGeysers = true;
+    state.hakoneTerrain.geysers = [
+      { id: 1, x: 310, y: 235, r: 46, phase: 'idle', timer: 1.8 },
+      { id: 2, x: 525, y: 350, r: 48, phase: 'idle', timer: 3.1 },
+      { id: 3, x: 715, y: 245, r: 46, phase: 'idle', timer: 4.4 },
+      { id: 4, x: 375, y: 475, r: 46, phase: 'idle', timer: 2.5 },
+    ];
+  }
+  if (st.hasBoilingRim) {
+    state.hakoneTerrain.hasBoilingRim = true;
+    state.hakoneTerrain.boilingRimTimer = 4.2;
+    state.hakoneTerrain.boilingSteamActive = 0;
   }
   // v1.3 Station Terrain Features (Escalators, Left Island Express, Yokohama Track Switch!)
   if (st.hasEscalators) {
@@ -678,6 +967,13 @@ export function loadStation(state, stationIdx) {
       hinted: false,
     };
   }
+  // Badge Charm: 🥂 歌舞伎町黑卡 drops 1 extra Beer Crate at the start of every station!
+  if (state.equippedBadge === 'neon_vip_pass') {
+    spawnCrate(state, state.doorSide === -1 ? 520 : 450, 275);
+  }
+  if (state.runStats) {
+    state.runStats.stationStartTime = state.runTimeSec || 0;
+  }
   // Perk: 随手拎筐 guarantees +1 fresh beer crate right at station start so early Demo never starves!
   if (hasPerk(state, 'restock_drop')) {
     spawnCrate(state, 420, 345);
@@ -687,11 +983,11 @@ export function loadStation(state, stationIdx) {
     spawnExtinguisher(state, 395, 425);
   }
 
-  // Normal Station 1 starts clean; Hard Mode (Base A) activates platform anomalies from Station 1!
+  // Normal Station 1 & Boss Rush start clean; Hakone uses Hakone exclusive anomalies!
   const chosenAnomaly =
-    stationIdx === 0 && !isHardMode(state)
+    state.mode === 'boss_rush' || (stationIdx === 0 && !isHardMode(state))
       ? null
-      : state.nextAnomalyId || pickRandomAnomalyId(state.anomalyId);
+      : state.nextAnomalyId || pickRandomAnomalyId(state.anomalyId, state.route);
   state.nextAnomalyId = null;
   applyAnomalyToStation(state, chosenAnomaly, true);
 
@@ -708,7 +1004,9 @@ export function queueWaveDrops(state, enemyKinds, skipHardEscalation = false) {
         k === 'boss_luggage_tower' ||
         k === 'boss_drunk_chief' ||
         k === 'boss_umbrella_ronin' ||
-        k === 'boss_champagne_king'
+        k === 'boss_champagne_king' ||
+        k === 'boss_ekiden_captain' ||
+        k === 'boss_onsen_okami'
     );
     // Base A: Elite mix escalation (earlier ranged can_tosser & megaphone_caller, +1 threat without HP bloat!)
     if (state.stationIndex === 0) {
@@ -739,8 +1037,15 @@ export function queueWaveDrops(state, enemyKinds, skipHardEscalation = false) {
       kind === 'boss_luggage_tower' ||
       kind === 'boss_drunk_chief' ||
       kind === 'boss_umbrella_ronin' ||
-      kind === 'boss_champagne_king';
-    const rx = isBossKind
+      kind === 'boss_champagne_king' ||
+      kind === 'boss_ekiden_captain' ||
+      kind === 'boss_onsen_okami';
+    const leftDoorPlatform = state.stageType !== 'train_car' && state.doorSide === -1;
+    const rx = leftDoorPlatform
+      ? isBossKind
+        ? 275
+        : 230 + ((i * 89 + state.nextId * 37) % 320)
+      : isBossKind
       ? 665
       : kind === 'door_rusher'
       ? 640 + ((i * 53) % 130)
@@ -753,7 +1058,9 @@ export function queueWaveDrops(state, enemyKinds, skipHardEscalation = false) {
       id: state.nextId++,
       category: 'enemy',
       kind,
-      x: clamp(rx, Math.max(bounds.minX + 120, 320), bounds.maxX - 36),
+      x: leftDoorPlatform
+        ? clamp(rx, bounds.minX + 36, Math.min(bounds.maxX - 90, 620))
+        : clamp(rx, Math.max(bounds.minX + 120, 320), bounds.maxX - 36),
       y: ry,
       timer: T.SPAWN_TELEGRAPH_SEC + i * 0.08,
       duration: T.SPAWN_TELEGRAPH_SEC + i * 0.08,
@@ -818,6 +1125,9 @@ function buildDraftChoices(state, excludeIds = null) {
   const unlockedFusions = getUnlockedFusionPerks(state);
   const eligible = PERKS.filter((pk) => {
     if (state.perks.has(pk.id)) return false;
+    if (pk.hakoneBonus && state.route !== 'hakone' && state.mode !== 'boss_rush') {
+      return false;
+    }
     if (pk.archetype === 'fusion') {
       return unlockedFusions.some((f) => f.id === pk.id);
     }
@@ -884,7 +1194,7 @@ export function openDraft(state, context) {
     context === 'blitz_mid'
   ) {
     if (!state.nextAnomalyId) {
-      state.nextAnomalyId = pickRandomAnomalyId(state.anomalyId);
+      state.nextAnomalyId = pickRandomAnomalyId(state.anomalyId, state.route);
     }
   }
 
@@ -931,13 +1241,32 @@ export function applyPerkChoice(state, choiceIdx) {
   state.draftChoices = [];
   state.draftContext = null;
 
-  if (ctx === 'bonus_draft') {
+  if (ctx === 'boss_rush_open') {
+    state.bossRushDraftsLeft = Math.max(0, (state.bossRushDraftsLeft || 1) - 1);
+    if (state.bossRushDraftsLeft > 0) {
+      openDraft(state, 'boss_rush_open');
+    } else {
+      loadStation(state, 0);
+    }
+  } else if (ctx === 'bonus_draft') {
     // Free Bonus Perk earned from catching the Golden Fare-Dodger -> proceed straight into normal Station Draft!
     openDraft(state, 'station_next');
   } else if (ctx === 'bonus_blitz_mid') {
     openDraft(state, 'blitz_mid');
   } else if (ctx === 'station_next') {
-    loadStation(state, state.stationIndex + 1);
+    const nextIdx = state.stationIndex + 1;
+    // Branch transition comic interludes right before entering ST-02W (Hakone) or ST-05B (Shinjuku)!
+    if (state.mode === 'mainline' && state.route === 'hakone' && nextIdx === 1 && !state.comicSeen.has('hakone_intro')) {
+      state.pendingComicId = 'hakone_intro';
+      state.pendingComicNext = { type: 'load_station', index: nextIdx };
+      state.screen = 'comic';
+    } else if (state.mode === 'mainline' && state.route === 'shinjuku' && nextIdx === 4 && !state.comicSeen.has('shinjuku_intro')) {
+      state.pendingComicId = 'shinjuku_intro';
+      state.pendingComicNext = { type: 'load_station', index: nextIdx };
+      state.screen = 'comic';
+    } else {
+      loadStation(state, nextIdx);
+    }
   } else if (ctx === 'blitz_start') {
     const anom = state.nextAnomalyId;
     state.nextAnomalyId = null;
@@ -976,7 +1305,8 @@ function populateSandbox(state) {
 
   spawnCrate(state, 565, 295);
   spawnCrate(state, 665, 465);
-  spawnVendingMachine(state, 355, 215);
+  spawnVendingMachine(state, 355, 215, false);
+  spawnVendingMachine(state, 265, 495, true);
   spawnGlassGate(state, 625, 345);
 }
 
@@ -1025,12 +1355,15 @@ export function spawnEnemy(state, kind, rawX, rawY) {
   const { x, y } = findNonOverlappingPos(state, rawX, rawY, def.r, 16);
 
   const enragedStart = Boolean(def.isBoss && hasHardPact(state, 'boss_enraged'));
+  const isBossRushBoss = Boolean(def.isBoss && state.mode === 'boss_rush');
+  const bossRushHpMult = isBossRushBoss ? 1.32 + (state.stationIndex || 0) * 0.14 : 1.0;
+  const scaledHp = Math.round(def.hp * bossRushHpMult);
   const bossArmorBonus =
-    def.isBoss && hasHardPact(state, 'heavy_armor')
+    (def.isBoss && hasHardPact(state, 'heavy_armor')
       ? def.kind === 'boss_champagne_king'
         ? 3
         : 2
-      : 0;
+      : 0) + (isBossRushBoss && (def.armor || 0) > 0 ? 2 : 0);
   const baseArmor =
     (enragedStart && def.kind === 'boss_luggage_tower'
       ? T.BOSS_P2_ARMOR
@@ -1048,6 +1381,16 @@ export function spawnEnemy(state, kind, rawX, rawY) {
     isMidBoss: Boolean(def.isMidBoss),
     isUmbrellaBoss: Boolean(def.isUmbrellaBoss),
     isChampagneBoss: Boolean(def.isChampagneBoss),
+    isEkidenBoss: Boolean(def.isEkidenBoss),
+    isOkamiBoss: Boolean(def.isOkamiBoss),
+    hasShield: Boolean(def.hasShield),
+    isPacer: def.kind === 'ekiden_pacer',
+    curlerBlue: false,
+    curlerBounces: 0,
+    stickBroken: false,
+    ralliedTimer: 0,
+    steamSlowTimer: 0,
+    charredTimer: 0,
     umbrellaGuardActive: false,
     x,
     y,
@@ -1056,8 +1399,8 @@ export function spawnEnemy(state, kind, rawX, rawY) {
     z: 0,
     vz: 0,
     r: def.r,
-    hp: def.hp,
-    maxHp: def.hp,
+    hp: scaledHp,
+    maxHp: scaledHp,
     armor: baseArmor,
     maxArmor: baseArmor,
     bossPhase: enragedStart ? 2 : 1,
@@ -1112,6 +1455,9 @@ export function spawnEnemy(state, kind, rawX, rawY) {
   };
 
   state.enemies.push(enemy);
+  if (state.codex && state.mode !== 'sandbox' && state.mode !== 'dojo' && state.mode !== 'tutorial') {
+    state.codex.seen[enemy.kind] = (state.codex.seen[enemy.kind] || 0) + 1;
+  }
   return enemy;
 }
 
@@ -1141,7 +1487,7 @@ export function spawnCrate(state, rawX, rawY) {
   return crate;
 }
 
-export function spawnVendingMachine(state, rawX, rawY) {
+export function spawnVendingMachine(state, rawX, rawY, isHotDrink = false) {
   const r = T.VENDING_RADIUS;
   const { x, y } = findNonOverlappingPos(state, rawX, rawY, r, 18);
 
@@ -1152,8 +1498,9 @@ export function spawnVendingMachine(state, rawX, rawY) {
     z: 0,
     vz: 0,
     r,
-    hp: T.VENDING_HP,
-    maxHp: T.VENDING_HP,
+    hp: isHotDrink ? 2 : T.VENDING_HP,
+    maxHp: isHotDrink ? 2 : T.VENDING_HP,
+    isHotDrink: Boolean(isHotDrink),
     alive: true,
     hitFlashTimer: 0,
     shakeTimer: 0,

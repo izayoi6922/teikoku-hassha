@@ -12,6 +12,8 @@ export function createVfx() {
     invertFrames: 0,
     flashColor: null,
     flashAlpha: 0,
+    hurtVignetteTimer: 0,
+    armorShards: [],
 
     // Directional screen shake & Sakuga camera zoom punch
     shakeTimer: 0,
@@ -36,6 +38,9 @@ export function createVfx() {
     blackFlashes: [],
     shunpoTrails: [],
     dustPuffs: [],
+    skinParticles: [],
+    skinParticleTimer: 0,
+    prevColorRush: false,
     particles: [],
     afterimages: [],
     comicTexts: [],
@@ -95,6 +100,8 @@ export function resetVfx(vfx) {
   vfx.invertFrames = 0;
   vfx.flashColor = null;
   vfx.flashAlpha = 0;
+  vfx.hurtVignetteTimer = 0;
+  vfx.armorShards.length = 0;
 
   vfx.shakeTimer = 0;
   vfx.shakeMag = 0;
@@ -109,6 +116,9 @@ export function resetVfx(vfx) {
   vfx.blackFlashes.length = 0;
   vfx.shunpoTrails.length = 0;
   vfx.dustPuffs.length = 0;
+  vfx.skinParticles.length = 0;
+  vfx.skinParticleTimer = 0;
+  vfx.prevColorRush = false;
   vfx.particles.length = 0;
   vfx.afterimages.length = 0;
   vfx.comicTexts.length = 0;
@@ -368,6 +378,10 @@ function spawnSparks(vfx, x, y, count, color, dirX = 0, dirY = 0, spread = Math.
 }
 
 function spawnComicText(vfx, text, x, y, color, scale = 1) {
+  // Soft cap at 3 concurrent comic callouts to prevent mid/late-game text clutter!
+  while (vfx.comicTexts.length >= 3) {
+    vfx.comicTexts.shift();
+  }
   vfx.comicTexts.push({
     text,
     x,
@@ -376,8 +390,8 @@ function spawnComicText(vfx, text, x, y, color, scale = 1) {
     color,
     scale,
     rot: (Math.random() - 0.5) * 0.24,
-    life: 0.55,
-    maxLife: 0.55,
+    life: 0.52,
+    maxLife: 0.52,
   });
 }
 
@@ -777,7 +791,99 @@ export function consumeSimEvents(vfx, events, audio, state) {
       }
 
       case 'shunpo_miss': {
-        spawnComicText(vfx, '过早!', ev.x, ev.y - 34, '#D6D9E2', 0.88);
+        spawnComicText(
+          vfx,
+          ev.late ? '过晚!' : '过早!',
+          ev.x,
+          ev.y - 34,
+          ev.late ? '#FF8B5E' : '#D6D9E2',
+          0.88
+        );
+        break;
+      }
+
+      case 'human_shield_block': {
+        audio.playHeavyHit();
+        triggerHitstop(vfx, 58);
+        triggerShake(vfx, 7, ev.dirX || 1, ev.dirY || 0);
+        spawnSparks(vfx, ev.x, ev.y, 12, '#090A0D', ev.dirX || 1, ev.dirY || 0, 1.8, 160, 420);
+        spawnSparks(vfx, ev.x, ev.y, 8, COLORS.yellow, ev.dirX || 1, ev.dirY || 0, 1.5, 180, 460);
+        spawnComicText(vfx, '肉盾代吃!!', ev.x, ev.y - 34, COLORS.yellow, 1.15);
+        spawnSpeechBubble(vfx, '救命!!焦了!!', ev.x, ev.y - 54, COLORS.magenta);
+        break;
+      }
+
+      case 'caffeine_shield_block': {
+        audio.playParrySuccess();
+        triggerHitstop(vfx, 52);
+        triggerShake(vfx, 6, 0, -1);
+        vfx.rings.push({
+          x: ev.x,
+          y: ev.y,
+          r: 18,
+          maxR: 84,
+          color: COLORS.cyan,
+          lineWidth: 6,
+          life: 0.22,
+          maxLife: 0.22,
+        });
+        spawnComicText(vfx, '☕ 咖啡因护盾!!', ev.x, ev.y - 36, COLORS.cyan, 1.08);
+        break;
+      }
+
+      case 'human_armor_break': {
+        audio.playHeavyHit();
+        triggerHitstop(vfx, 56);
+        triggerShake(vfx, 8, ev.dirX || 1, ev.dirY || 0);
+        spawnArmorShards(vfx, ev.x, ev.y, 7, COLORS.yellow, COLORS.cyan);
+        spawnSparks(vfx, ev.x, ev.y, 14, COLORS.cyan, ev.dirX || 1, ev.dirY || 0, 1.7, 200, 520);
+        spawnComicText(vfx, '人肉破甲!! +¥30万', ev.x, ev.y - 38, COLORS.cyan, 1.15);
+        break;
+      }
+
+      case 'slam_dunk_door': {
+        audio.playDoorKO();
+        triggerHitstop(vfx, 115);
+        triggerShake(vfx, 12, ev.dirX || 1, 0);
+        vfx.flashColor = COLORS.yellow;
+        vfx.flashAlpha = 0.22;
+        spawnComicText(vfx, '暴扣!! 200% SLAM DUNK!!', ev.x - (ev.dirX > 0 ? 110 : -110), ev.y - 30, COLORS.yellow, 1.32);
+        break;
+      }
+
+      case 'coffee_heal': {
+        audio.playDraftPick();
+        spawnSparks(vfx, ev.x, ev.y, 8, '#2EE58D', 0, -1, 1.4, 90, 220);
+        spawnComicText(vfx, '☕ 热饮续命 +1HP', ev.x, ev.y - 34, '#2EE58D', 1.02);
+        break;
+      }
+
+      case 'coffee_shield': {
+        audio.playDraftPick();
+        spawnSparks(vfx, ev.x, ev.y, 8, COLORS.cyan, 0, -1, 1.4, 90, 220);
+        spawnComicText(vfx, '🛡 咖啡因护盾 +1', ev.x, ev.y - 34, COLORS.cyan, 1.04);
+        break;
+      }
+
+      case 'weather_callout': {
+        spawnComicText(vfx, ev.text || '天气触发!!', ev.x, ev.y - 32, ev.color || COLORS.yellow, 1.04);
+        break;
+      }
+
+      case 'hakone_route_unlocked': {
+        audio.playUltCutin();
+        triggerHitstop(vfx, 90);
+        triggerShake(vfx, 11, -1, 0);
+        vfx.flashColor = '#FF7A00';
+        vfx.flashAlpha = 0.28;
+        spawnComicText(vfx, '♨ 强行西行!! 改道箱根秘汤篇!!', 460, 250, '#FFD21E', 1.32);
+        triggerRadioPanel(
+          vfx,
+          'panic',
+          '喂!! 那是去箱根的下行车!!',
+          '你居然把一车社畜往温泉乡塞啊?!',
+          audio
+        );
         break;
       }
 
@@ -914,6 +1020,8 @@ export function consumeSimEvents(vfx, events, audio, state) {
             kind: ev.kind || 'boss_luggage_tower',
             isUmbrellaBoss: ev.kind === 'boss_umbrella_ronin',
             isChampagneBoss: ev.kind === 'boss_champagne_king',
+            isEkidenBoss: ev.kind === 'boss_ekiden_captain',
+            isOkamiBoss: ev.kind === 'boss_onsen_okami',
             isMidBoss: Boolean(ev.isMidBoss),
             life: 1.05,
             maxLife: 1.05,
@@ -927,6 +1035,10 @@ export function consumeSimEvents(vfx, events, audio, state) {
                 ? '末班醉酒课长 · 强制关门塞入!!'
                 : ev.kind === 'boss_champagne_king'
                 ? '歌舞伎町香槟塔夜王 · 强行塞进终电!!'
+                : ev.kind === 'boss_ekiden_captain'
+                ? '箱根驿传铁脚团长 · 强行塞进左门!!'
+                : ev.kind === 'boss_onsen_okami'
+                ? '大涌谷秘汤浮世绘番长 · 连人带澡盆塞入终电!!'
                 : '黄金周返乡巨汉 · 终电完封!!',
             timer: 1.25,
             duration: 1.25,
@@ -1336,9 +1448,10 @@ export function consumeSimEvents(vfx, events, audio, state) {
         audio.playPlayerHurt();
         triggerHitstop(vfx, 55);
         triggerShake(vfx, T.SHAKE_HURT_PX, ev.dirX, ev.dirY);
+        vfx.hurtVignetteTimer = 0.28;
         vfx.flashColor = COLORS.magenta;
-        vfx.flashAlpha = 0.34;
-        spawnSparks(vfx, ev.x, ev.y, 12, COLORS.magenta, ev.dirX, ev.dirY, Math.PI * 2, 160, 380);
+        vfx.flashAlpha = 0.06;
+        spawnSparks(vfx, ev.x, ev.y, 10, COLORS.magenta, ev.dirX, ev.dirY, Math.PI * 2, 160, 360);
         break;
       }
 
@@ -1355,6 +1468,7 @@ export function consumeSimEvents(vfx, events, audio, state) {
         audio.playShieldBreak();
         triggerHitstop(vfx, 70);
         triggerShake(vfx, 9, ev.dirX, ev.dirY);
+        spawnArmorShards(vfx, ev.x, ev.y, 6, COLORS.cyan, COLORS.yellow);
         vfx.rings.push({
           x: ev.x,
           y: ev.y,
@@ -1850,18 +1964,19 @@ export function consumeSimEvents(vfx, events, audio, state) {
         triggerShake(vfx, 12, ev.dirX, ev.dirY);
         triggerZoomPunch(vfx, 0.06, ev.x, ev.y);
         vfx.invertFrames = 2;
+        spawnArmorShards(vfx, ev.x, ev.y, 10, COLORS.yellow, COLORS.cyan);
         vfx.rings.push({
           x: ev.x,
           y: ev.y,
           r: 26,
-          maxR: 140,
+          maxR: 132,
           color: COLORS.yellow,
-          lineWidth: 8,
-          life: 0.28,
-          maxLife: 0.28,
+          lineWidth: 7,
+          life: 0.26,
+          maxLife: 0.26,
         });
-        spawnSparks(vfx, ev.x, ev.y, 26, COLORS.yellow, 0, 0, Math.PI * 2, 200, 560);
-        spawnPolyBurst(vfx, ev.x, ev.y, 115, [COLORS.yellow, COLORS.cyan, COLORS.magenta], 9);
+        spawnSparks(vfx, ev.x, ev.y, 20, COLORS.yellow, 0, 0, Math.PI * 2, 200, 520);
+        spawnPolyBurst(vfx, ev.x, ev.y, 108, [COLORS.yellow, COLORS.cyan, COLORS.magenta], 7);
         spawnComicText(vfx, '破甲!! 塞门良机!!', ev.x, ev.y - 52, COLORS.cyan, 1.35);
         break;
       }
@@ -2082,6 +2197,8 @@ export function consumeSimEvents(vfx, events, audio, state) {
           kind: ev.kind || 'boss_luggage_tower',
           isUmbrellaBoss: ev.kind === 'boss_umbrella_ronin',
           isChampagneBoss: ev.kind === 'boss_champagne_king',
+          isEkidenBoss: ev.kind === 'boss_ekiden_captain',
+          isOkamiBoss: ev.kind === 'boss_onsen_okami',
           isMidBoss: Boolean(ev.isMidBoss),
           life: 1.05,
           maxLife: 1.05,
@@ -2095,6 +2212,10 @@ export function consumeSimEvents(vfx, events, audio, state) {
               ? '暴走 · 末班醉酒课长 击退!!'
               : ev.kind === 'boss_champagne_king'
               ? '歌舞伎町 · 香槟塔夜王 破产击破!!'
+              : ev.kind === 'boss_ekiden_captain'
+              ? '箱根驿传 · 铁脚团长 冲线击破!!'
+              : ev.kind === 'boss_onsen_okami'
+              ? '大涌谷秘汤 · 浮世绘番长 破浪击破!!'
               : '暴走 · 黄金周返乡巨汉 击破!!',
           timer: 1.25,
           duration: 1.25,
@@ -2194,14 +2315,24 @@ export function updateVfx(vfx, rawDt, state = null) {
         isMidBoss: e.isMidBoss,
         isUmbrellaBoss: Boolean(e.isUmbrellaBoss),
         isChampagneBoss: Boolean(e.isChampagneBoss),
-        title: e.isUmbrellaBoss
+        isEkidenBoss: Boolean(e.isEkidenBoss),
+        isOkamiBoss: Boolean(e.isOkamiBoss),
+        title: e.isEkidenBoss
+          ? '箱根驿传 · 铁脚团长'
+          : e.isOkamiBoss
+          ? '大涌谷秘汤 · 浮世绘番长'
+          : e.isUmbrellaBoss
           ? '暴雨 · 透明巨伞剑豪'
           : e.isChampagneBoss
           ? '歌舞伎町 · 香槟塔夜王'
           : e.isMidBoss
           ? '暴走 · 末班醉酒课长'
           : '暴走 · 黄金周返乡巨汉',
-        sub: e.isUmbrellaBoss
+        sub: e.isEkidenBoss
+          ? '箱根中 Boss // 山登り 5区 · 往路冲线'
+          : e.isOkamiBoss
+          ? '箱根终极 Boss // 浴巾纹身 · 极道开汤'
+          : e.isUmbrellaBoss
           ? '中 Boss 1 // 透明巨伞居合'
           : e.isChampagneBoss
           ? '新宿终极 Boss // 300万黄金香槟塔'
@@ -2299,6 +2430,9 @@ export function updateVfx(vfx, rawDt, state = null) {
   if (vfx.flashAlpha > 0) {
     vfx.flashAlpha = Math.max(0, vfx.flashAlpha - rawDt * 1.9);
   }
+  if (vfx.hurtVignetteTimer > 0) {
+    vfx.hurtVignetteTimer = Math.max(0, vfx.hurtVignetteTimer - rawDt);
+  }
 
   if (vfx.doorSlamTimer > 0) {
     vfx.doorSlamTimer = Math.max(0, vfx.doorSlamTimer - rawDt);
@@ -2310,7 +2444,11 @@ export function updateVfx(vfx, rawDt, state = null) {
     vfx.zoomPunch = 0;
   }
 
-  // Shake updates even during hitstop (for tactile impact buzz)
+  // Shake updates even during hitstop (respects user Shake Scale setting!)
+  const shakeScale =
+    state && state.settings && typeof state.settings.shakeScale === 'number'
+      ? state.settings.shakeScale
+      : 1;
   if (vfx.shakeTimer > 0) {
     vfx.shakeTimer = Math.max(0, vfx.shakeTimer - rawDt);
     const ratio = vfx.shakeTimer / vfx.shakeDuration;
@@ -2318,8 +2456,8 @@ export function updateVfx(vfx, rawDt, state = null) {
     const perpX = -vfx.shakeDirY;
     const perpY = vfx.shakeDirX;
     const jitter = (Math.random() - 0.5) * 0.45;
-    vfx.shakeOffsetX = (vfx.shakeDirX * sign + perpX * jitter) * vfx.shakeMag * ratio;
-    vfx.shakeOffsetY = (vfx.shakeDirY * sign + perpY * jitter) * vfx.shakeMag * ratio;
+    vfx.shakeOffsetX = (vfx.shakeDirX * sign + perpX * jitter) * vfx.shakeMag * ratio * shakeScale;
+    vfx.shakeOffsetY = (vfx.shakeDirY * sign + perpY * jitter) * vfx.shakeMag * ratio * shakeScale;
   } else {
     vfx.shakeOffsetX = 0;
     vfx.shakeOffsetY = 0;
@@ -2448,6 +2586,145 @@ export function updateVfx(vfx, rawDt, state = null) {
     dp.vy *= Math.max(0, 1 - 6 * vfxDt);
   }
 
+  // Bespoke anti-glare skin signature particles (ambient stride + elevated 200% Color Clash motif!)
+  for (let i = vfx.skinParticles.length - 1; i >= 0; i--) {
+    const sp = vfx.skinParticles[i];
+    sp.life -= vfxDt;
+    if (sp.life <= 0) {
+      vfx.skinParticles.splice(i, 1);
+      continue;
+    }
+    sp.x += sp.vx * vfxDt;
+    sp.y += sp.vy * vfxDt;
+    sp.vx *= Math.max(0, 1 - sp.drag * vfxDt);
+    sp.vy += sp.ay * vfxDt;
+    sp.rot += sp.spin * vfxDt;
+  }
+
+  if (state && (state.screen === 'playing' || state.screen === 'title')) {
+    const skinId = state.equippedSkin || 'default';
+    if (skinId !== 'default') {
+      const actor = state.screen === 'playing' ? state.player : state.titleHero;
+      const colorRushNow = Boolean(state.screen === 'playing' && state.colorRushTimer > 0);
+      const justStartedRush = colorRushNow && !vfx.prevColorRush;
+      vfx.prevColorRush = colorRushNow;
+
+      const emitOneSkinParticle = (burst = false) => {
+        if (!actor || vfx.skinParticles.length >= 32) return;
+        const ax = actor.x + (Math.random() - 0.5) * (burst ? 26 : 22);
+        const ay = actor.y - (actor.z || 0) - 8 - Math.random() * 34;
+        const ang = burst
+          ? Math.random() * Math.PI * 2
+          : Math.atan2(-(actor.vy || 0), -(actor.vx || 1)) + (Math.random() - 0.5) * 1.4;
+        const spd = burst ? 95 + Math.random() * 115 : colorRushNow ? 36 + Math.random() * 68 : 16 + Math.random() * 36;
+
+        if (skinId === 'umbrella_coat') {
+          const isCrescent = colorRushNow && Math.random() < 0.42;
+          vfx.skinParticles.push({
+            shape: isCrescent ? 'crescent' : 'raindrop',
+            x: ax,
+            y: ay,
+            vx: Math.cos(ang) * spd - (isCrescent ? 0 : 28),
+            vy: isCrescent ? Math.sin(ang) * spd : 45 + Math.random() * 55,
+            ay: isCrescent ? 0 : 120,
+            drag: isCrescent ? 3.5 : 1.2,
+            size: isCrescent ? 8 + Math.random() * 5 : 4.5 + Math.random() * 3,
+            rot: isCrescent ? Math.random() * Math.PI * 2 : 0.35,
+            spin: isCrescent ? (Math.random() - 0.5) * 10 : 0,
+            color: Math.random() < 0.5 ? '#00D1FF' : '#9CF7FF',
+            stroke: '#090A0D',
+            life: isCrescent ? 0.38 : 0.52,
+            maxLife: isCrescent ? 0.38 : 0.52,
+          });
+        } else if (skinId === 'night_king') {
+          const isSparkle = colorRushNow && Math.random() < 0.52;
+          const isPetal = !isSparkle && Math.random() < 0.55;
+          vfx.skinParticles.push({
+            shape: isSparkle ? 'sparkle' : isPetal ? 'petal' : 'bubble',
+            x: ax,
+            y: ay,
+            vx: Math.cos(ang) * spd + (isPetal ? (Math.random() - 0.5) * 40 : 0),
+            vy: isPetal ? -15 + Math.random() * 35 : -35 - Math.random() * 45,
+            ay: isPetal ? 36 : -28,
+            drag: 2.2,
+            size: isSparkle ? 7 + Math.random() * 4 : isPetal ? 5.5 + Math.random() * 3 : 4 + Math.random() * 3,
+            rot: Math.random() * Math.PI * 2,
+            spin: isPetal ? (Math.random() - 0.5) * 8 : (Math.random() - 0.5) * 4,
+            color: isPetal ? '#FF2E63' : '#FFD21E',
+            stroke: '#090A0D',
+            life: isSparkle ? 0.44 : 0.72,
+            maxLife: isSparkle ? 0.44 : 0.72,
+          });
+        } else if (skinId === 'onsen_haori') {
+          const isMaple = colorRushNow ? Math.random() < 0.58 : Math.random() < 0.42;
+          vfx.skinParticles.push({
+            shape: isMaple ? 'maple' : 'steam',
+            x: ax,
+            y: ay,
+            vx: Math.cos(ang) * spd * 0.75 + (Math.random() - 0.5) * 28,
+            vy: isMaple ? -18 + Math.random() * 26 : -42 - Math.random() * 38,
+            ay: isMaple ? 28 : -16,
+            drag: 2.0,
+            size: isMaple ? 5.5 + Math.random() * 3 : 6.5 + Math.random() * 4.5,
+            rot: Math.random() * Math.PI * 2,
+            spin: isMaple ? (Math.random() - 0.5) * 7 : 0,
+            color: isMaple ? (Math.random() < 0.65 ? '#D62828' : '#FF7A00') : '#FAF8F2',
+            stroke: isMaple ? '#090A0D' : '#C8372D',
+            life: isMaple ? 0.78 : 0.62,
+            maxLife: isMaple ? 0.78 : 0.62,
+          });
+        } else if (skinId === 'god_ex_gloves') {
+          const isBolt = colorRushNow && Math.random() < 0.46;
+          vfx.skinParticles.push({
+            shape: isBolt ? 'bolt' : 'shard',
+            x: ax,
+            y: ay,
+            vx: Math.cos(ang) * (spd * 1.15),
+            vy: Math.sin(ang) * (spd * 1.15) - 18,
+            ay: -12,
+            drag: 3.4,
+            size: isBolt ? 9 + Math.random() * 5 : 5 + Math.random() * 3.5,
+            rot: Math.random() * Math.PI * 2,
+            spin: (Math.random() - 0.5) * 11,
+            color: Math.random() < 0.55 ? '#FFD21E' : '#FF2E63',
+            stroke: '#090A0D',
+            life: isBolt ? 0.32 : 0.46,
+            maxLife: isBolt ? 0.32 : 0.46,
+          });
+        }
+      };
+
+      if (justStartedRush) {
+        for (let b = 0; b < 9; b++) emitOneSkinParticle(true);
+      }
+
+      if (actor) {
+        const moveSpd = Math.hypot(actor.vx || 0, actor.vy || 0);
+        const activeMove = colorRushNow || moveSpd > 38;
+        vfx.skinParticleTimer -= vfxDt;
+        if (activeMove && vfx.skinParticleTimer <= 0) {
+          emitOneSkinParticle(false);
+          vfx.skinParticleTimer = colorRushNow ? 0.055 : 0.19;
+        }
+      }
+    } else {
+      vfx.prevColorRush = Boolean(state.screen === 'playing' && state.colorRushTimer > 0);
+    }
+  }
+
+  for (let i = vfx.armorShards.length - 1; i >= 0; i--) {
+    const sh = vfx.armorShards[i];
+    sh.life -= vfxDt;
+    if (sh.life <= 0) {
+      vfx.armorShards.splice(i, 1);
+      continue;
+    }
+    sh.x += sh.vx * vfxDt;
+    sh.y += sh.vy * vfxDt;
+    sh.vy += 680 * vfxDt;
+    sh.rot += sh.vrot * vfxDt;
+  }
+
   for (let i = vfx.particles.length - 1; i >= 0; i--) {
     const pt = vfx.particles[i];
     pt.life -= vfxDt;
@@ -2503,7 +2780,7 @@ export function updateVfx(vfx, rawDt, state = null) {
       } else {
         vfx.tumbleAngles.set(e.id, 0);
       }
-      if (e.isMidBoss) activeMidBoss = e;
+      if (e.kind === 'boss_drunk_chief') activeMidBoss = e;
     }
 
     if (activeMidBoss) {
@@ -2542,6 +2819,28 @@ export function updateVfx(vfx, rawDt, state = null) {
         }
       }
     }
+  }
+}
+
+function spawnArmorShards(vfx, x, y, count = 8, primaryCol = COLORS.yellow, altCol = COLORS.cyan) {
+  for (let i = 0; i < count; i++) {
+    const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+    const spd = 190 + Math.random() * 260;
+    vfx.armorShards.push({
+      x: x + (Math.random() - 0.5) * 14,
+      y: y - 16 + (Math.random() - 0.5) * 14,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - 160,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 10),
+      size: 7 + Math.random() * 6,
+      color: i % 3 === 0 ? altCol : primaryCol,
+      life: 0.42 + Math.random() * 0.2,
+      maxLife: 0.62,
+    });
+  }
+  if (vfx.armorShards.length > 28) {
+    vfx.armorShards.splice(0, vfx.armorShards.length - 28);
   }
 }
 

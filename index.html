@@ -21,6 +21,16 @@
       <canvas id="game-canvas" width="960" height="640" aria-label="定刻発車 游戏画布"></canvas>
 
       <button
+        id="settings-toggle"
+        class="devlog-toggle settings-toggle"
+        type="button"
+        title="设置 · 抗光污染 / 震屏 / 改键 / 工牌存档码（快捷键 O）"
+      >
+        <span class="devlog-badge">SET · O</span>
+        <span class="devlog-label">设置</span>
+      </button>
+
+      <button
         id="contrast-toggle"
         class="devlog-toggle contrast-toggle"
         type="button"
@@ -64,15 +74,15 @@
             </p>
           </section>
           <section class="devlog-card">
-            <h3>03｜10 种敌兵、湘南新宿双线改道、4 大 Boss 与 4 种主题车厢</h3>
+            <h3>03｜湘南·新宿·箱根三线分歧、6 大双阶段 Boss 与 6 套主题车厢</h3>
             <p>
-              10 种日本通勤奇葩敌兵（含双人勾肩醉汉 / 闪光主播 / 红温老登 / 恶意撞肩怪人）+ 双向电动扶梯 + 左侧双倍急行车。在横滨枢纽砸爆<b>「新宿道岔」</b>可强制改道进入<b>底片反色夜战</b>（ST-05B 涩谷全向十字路口 → ST-06B 新宿歌舞伎町终极 Boss<b>《香槟塔夜王》</b>）；两大中 Boss 战后穿插 <b>4 种随机主题车厢突围</b>（黄金逃票客 / 忘年会酒鬼爆破 / 隧道断电 / 双向急刹弹珠台）。
+              <b>v1.3 新宿夜战线</b>：横滨（ST-04）主动砸爆道岔改道底片反色夜战，直面《香槟塔夜王》。<b>v1.4 箱根秘汤西行线</b>：通关 1 次后在平冢（ST-01）砸碎左侧封锁栏并塞入 1 名敌人即可改道西行，<b>全线改为往左塞门</b>，包含足汤滑冰带、之字折返坡、敌我无差别间歇泉、沸腾汤池与 5 种箱根奇葩乘客（拍铁 / 红蓝双态浴衣冰壶 / 自拍杆 / 抛黑蛋野猴 / 导游旗领队），迎战中 Boss《箱根驿传·铁脚团长》与终极 Boss《大涌谷秘汤·浮世绘番长》！
             </p>
           </section>
           <section class="devlog-card">
-            <h3>04｜实测数据调优、防滚雪球与「深夜残業」A+B 高难协议</h3>
+            <h3>04｜拎人三大神技、Boss Rush、高难皮肤与多页动态四格漫画</h3>
             <p>
-              基于多轮实测迭代平衡：拉平拆迁流曲线、补全当身流 Boss 战手段，并重做 <b>2.5D 3/4 透视亮灯电车</b> 与高可见度血条解决试玩引导误读；同步上线 <b>「深夜残業誓约书（基础高难 A + 8 条自选加压/神罚条约 B）」</b>，涵盖全源禁疗（联动转化零延误反射为金身过载）、双倍承伤、极限弹反帧与全员二阶段 Boss，通关解锁绯红特刊与<b>黑金烫金 EX 传说特刊</b>。
+              <b>v1.4 体验大进化</b>：支持拎起乱斗球精准扣篮、拎人当活体肉盾挡弹、甩人强力破盾破甲；新增<b>「6 大 Boss 连战 · Boss Rush」</b>、<b>4 套克制零光污染的高难 Boss 专属皮肤</b>（同步穿进早报）、<b>热饮急救贩卖机</b>、<b>多页斜切动态四格漫画序幕与支线番外</b>，并完成 Boss 血条贴底透明、特效 Z-Order 分层与绝闪过早/过晚判定修正。
             </p>
           </section>
           <section class="devlog-card">
@@ -135,6 +145,70 @@
             <button id="pact-btn-close" class="pact-act pact-act-sub" type="button"><span>✓ 盖章保存 [ESC]</span></button>
             <button id="pact-btn-reset" class="pact-act pact-act-reset" type="button"><span>↺ 撕毁重置</span></button>
           </div>
+        </div>
+      </div>
+
+      <!-- Settings + Keybinds + Base64 Save-Code Modal -->
+      <div id="settings-overlay" class="meta-overlay" aria-hidden="true">
+        <div class="meta-card meta-card-settings">
+          <div class="meta-tape" aria-hidden="true"></div>
+          <div class="meta-bg-kanji" aria-hidden="true">設定</div>
+          <header class="meta-head">
+            <div class="meta-title-block">
+              <span class="meta-kicker">23:59 // 站务控制台</span>
+              <h2>执勤设置 · 改键与工牌存档码</h2>
+            </div>
+            <button id="settings-close" class="pact-close-x" type="button" aria-label="关闭设置">✕</button>
+          </header>
+          <div id="settings-body" class="meta-body"></div>
+        </div>
+      </div>
+
+      <!-- Unified Wardrobe (Skins + Unlockable Badge Charms) Modal -->
+      <div id="wardrobe-overlay" class="meta-overlay" aria-hidden="true">
+        <div class="meta-card meta-card-wide">
+          <div class="meta-tape" aria-hidden="true"></div>
+          <div class="meta-bg-kanji" aria-hidden="true">更衣</div>
+          <header class="meta-head">
+            <div class="meta-title-block">
+              <span class="meta-kicker">23:59 // 站务更衣室</span>
+              <h2>工牌挂件与高难制服</h2>
+            </div>
+            <button id="wardrobe-close" class="pact-close-x" type="button" aria-label="关闭更衣室">✕</button>
+          </header>
+          <div id="wardrobe-body" class="meta-body"></div>
+        </div>
+      </div>
+
+      <!-- Passenger & Cross-Synergy Codex Modal -->
+      <div id="codex-overlay" class="meta-overlay" aria-hidden="true">
+        <div class="meta-card meta-card-wide">
+          <div class="meta-tape" aria-hidden="true"></div>
+          <div class="meta-bg-kanji" aria-hidden="true">図鑑</div>
+          <header class="meta-head">
+            <div class="meta-title-block">
+              <span class="meta-kicker">23:59 // 湘南线乘客档案</span>
+              <h2>奇葩乘客图鉴 · 跨流派融合表</h2>
+            </div>
+            <button id="codex-close" class="pact-close-x" type="button" aria-label="关闭图鉴">✕</button>
+          </header>
+          <div id="codex-body" class="meta-body"></div>
+        </div>
+      </div>
+
+      <!-- Result Battle Breakdown Modal -->
+      <div id="breakdown-overlay" class="meta-overlay" aria-hidden="true">
+        <div class="meta-card">
+          <div class="meta-tape" aria-hidden="true"></div>
+          <div class="meta-bg-kanji" aria-hidden="true">戦報</div>
+          <header class="meta-head">
+            <div class="meta-title-block">
+              <span class="meta-kicker">23:59 // 站台事故简报</span>
+              <h2>本局执勤战报复盘</h2>
+            </div>
+            <button id="breakdown-close" class="pact-close-x" type="button" aria-label="关闭战报">✕</button>
+          </header>
+          <div id="breakdown-body" class="meta-body"></div>
         </div>
       </div>
     </div>

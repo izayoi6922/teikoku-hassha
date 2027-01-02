@@ -276,6 +276,143 @@ export const ENEMY_DEFS = Object.freeze({
     bodyColor: '#2B223B',
     accentColor: '#FFD21E',
   },
+  // === v1.4 HAKONE WESTBOUND ROUTE: 5 WEIRD TOURISTS + 2 DEEP BOSSES! ===
+  tripod_railfan: {
+    kind: 'tripod_railfan',
+    label: '拍铁狂魔 (撮り鉄)',
+    hp: 4,
+    r: 22,
+    speed: 78,
+    hasShield: true,
+    windupSec: 0.56,
+    dashSpeed: 180,
+    dashSec: 0.22,
+    wallStunSec: 0.9,
+    recoverySec: 0.55,
+    cooldownSec: 1.55,
+    triggerDist: 175,
+    bodyColor: '#2A332E',
+    accentColor: '#FF2E63',
+  },
+  yukata_curler: {
+    kind: 'yukata_curler',
+    label: '浴衣木屐醉客 (双态冰壶)',
+    hp: 3,
+    r: 19,
+    speed: 108,
+    windupSec: 0.44,
+    dashSpeed: 740,
+    dashSec: 0.48,
+    wallStunSec: 0.8,
+    recoverySec: 0.42,
+    cooldownSec: 1.35,
+    triggerDist: 265,
+    bodyColor: '#D95D39',
+    accentColor: '#FFD21E',
+  },
+  selfie_tourist: {
+    kind: 'selfie_tourist',
+    label: '自拍杆爆买游客',
+    hp: 3,
+    r: 18,
+    speed: 112,
+    windupSec: 0.48,
+    dashSpeed: 310,
+    dashSec: 0.24,
+    wallStunSec: 0.85,
+    recoverySec: 0.46,
+    cooldownSec: 1.25,
+    triggerDist: 122,
+    bodyColor: '#7B3E7E',
+    accentColor: '#FFD21E',
+  },
+  onsen_monkey: {
+    kind: 'onsen_monkey',
+    label: '箱根抢食野猴 (黑蛋抛投)',
+    hp: 2,
+    r: 16,
+    speed: 146,
+    windupSec: 0.54,
+    dashSpeed: 190,
+    dashSec: 0.18,
+    wallStunSec: 0.75,
+    recoverySec: 0.48,
+    cooldownSec: 2.1,
+    triggerDist: 360,
+    bodyColor: '#7A4B2A',
+    accentColor: '#FF7A00',
+  },
+  tour_guide: {
+    kind: 'tour_guide',
+    label: '导游旗观光团领队',
+    hp: 4,
+    r: 18,
+    speed: 108,
+    windupSec: 0.48,
+    dashSpeed: 540,
+    dashSec: 0.26,
+    wallStunSec: 0.85,
+    recoverySec: 0.42,
+    cooldownSec: 2.4,
+    triggerDist: 320,
+    bodyColor: '#C8293B',
+    accentColor: '#FFD21E',
+  },
+  ekiden_pacer: {
+    kind: 'ekiden_pacer',
+    label: '驿传接棒队员',
+    hp: 2,
+    r: 17,
+    speed: 118,
+    windupSec: 0.5,
+    dashSpeed: 280,
+    dashSec: 0.22,
+    wallStunSec: 0.75,
+    recoverySec: 0.4,
+    cooldownSec: 1.4,
+    triggerDist: 110,
+    bodyColor: '#FAF8F2',
+    accentColor: '#E63946',
+  },
+  boss_ekiden_captain: {
+    kind: 'boss_ekiden_captain',
+    label: '箱根中 Boss · 驿传铁脚团长',
+    isBoss: true,
+    isMidBoss: true,
+    isEkidenBoss: true,
+    hp: 58,
+    armor: 0,
+    r: 30,
+    speed: 138,
+    windupSec: 0.46,
+    dashSpeed: 880,
+    dashSec: 0.46,
+    wallStunSec: 0.65,
+    recoverySec: 0.34,
+    cooldownSec: 0.54,
+    triggerDist: 420,
+    bodyColor: '#1E2A47',
+    accentColor: '#E63946',
+  },
+  boss_onsen_okami: {
+    kind: 'boss_onsen_okami',
+    label: '箱根终极 Boss · 浮世绘番长',
+    isBoss: true,
+    isOkamiBoss: true,
+    hp: 118,
+    armor: 10,
+    r: 34,
+    speed: 120,
+    windupSec: 0.46,
+    dashSpeed: 740,
+    dashSec: 0.34,
+    wallStunSec: 0.65,
+    recoverySec: 0.28,
+    cooldownSec: 0.42,
+    triggerDist: 460,
+    bodyColor: '#8B1E2D',
+    accentColor: '#FFD21E',
+  },
 });
 
 export const COMBO_RANKS = Object.freeze([
@@ -335,6 +472,22 @@ export const TRAIN_CAR_EVENTS = Object.freeze([
     color: '#22D98A',
     sub: '右急刹 + 左急加速双向甩人！车厢扶手柱升级为「高压弹珠柱」，撞柱 1.35× 连续折返弹射!!',
   },
+  {
+    id: 'hakone_slope',
+    code: 'EVENT-E',
+    branch: 'hakone',
+    name: '🚃 登山电车滚筒大坡',
+    color: '#E63946',
+    sub: '箱根登山之字坡剧烈左右倾倒！顺坡把浴衣醉客与温泉木桶像滚筒一样全轰进贯通门!!',
+  },
+  {
+    id: 'monkey_heist',
+    code: 'EVENT-F',
+    branch: 'hakone',
+    name: '🐒 野猴劫车 · 黑蛋大乱斗',
+    color: '#FF7A00',
+    sub: '源源不断的箱根野猴与领头金毛猴钻进车厢乱丢黑蛋！12 秒内击退 ≥ 10 人 → 白嫖免费批条 + 满气!!',
+  },
 ]);
 
 export const TRAIN_CAR_EVENT_BY_ID = Object.freeze(
@@ -393,8 +546,44 @@ export const STATION_ANOMALIES = Object.freeze([
   },
 ]);
 
+// v1.4 4 Exclusive Hakone Westbound Anomalies (Double-Edged Risk-Reward!)
+export const HAKONE_ANOMALIES = Object.freeze([
+  {
+    id: 'hakone_fog',
+    icon: '🌫',
+    name: '箱根浓雾 · 居合破雾',
+    short: '🌫 箱根浓雾',
+    color: '#8EA8C3',
+    desc: '右半屏山雾弥漫、雾中敌兵移速 +20%，但红黄攻击闪光格外刺眼——成功弹反一掌震散全屏浓雾 4s 并暴击破防！',
+  },
+  {
+    id: 'hydrangea_rain',
+    icon: '☔',
+    name: '绣球花梅雨 · 冰壶石阶',
+    short: '☔ 绣球梅雨',
+    color: '#9B72CF',
+    desc: '梅雨湿滑全场！敌我滑行与击飞距离暴涨、极易搓出大乱斗球，但敌方滑铲流弹惯性同样凶猛！',
+  },
+  {
+    id: 'sulfur_alert',
+    icon: '🌋',
+    name: '大涌谷硫磺警报',
+    short: '🌋 硫磺警报',
+    color: '#FF7A00',
+    desc: '地面周期性裂开敌我双伤硫磺气缝（红圈高危！）——躲开红圈并把怪踢进气缝直接碎甲 + ¥15万！',
+  },
+  {
+    id: 'maple_festival',
+    icon: '🍁',
+    name: '赏枫夜灯祭 · 秘汤特快',
+    short: '🍁 赏枫夜灯',
+    color: '#E63946',
+    desc: '漫天红枫与清酒木桶空投；压哨发车最后 5 秒将敌人塞进左侧登山车享 250% 秘汤账单与双倍充能！',
+  },
+]);
+
 export const ANOMALY_BY_ID = Object.freeze(
-  Object.fromEntries(STATION_ANOMALIES.map((a) => [a.id, a]))
+  Object.fromEntries([...STATION_ANOMALIES, ...HAKONE_ANOMALIES].map((a) => [a.id, a]))
 );
 
 // 15 pure-mechanic roguelite perks (3 archetypes x 5 -> full 6-station pure-archetype builds!)
@@ -599,6 +788,34 @@ export const PERKS = Object.freeze([
     name: '破产反击风暴',
     tag: '紫金融合·返×拆',
     desc: '【跨系融合】每次弹反或绝闪成功，瞬间引爆附近残骸 + 泼洒 4 枚穿甲玻璃弹片 + 免费额外加盖 +¥15 万账单直伤冲击！',
+  },
+  // === v1.4 HAKONE ONSEN SPECIAL PERKS (3 exclusive/high-weight on Hakone Westbound Route!) ===
+  {
+    id: 'geta_glide',
+    archetype: 'tech',
+    hakoneBonus: true,
+    name: '木屐滑行步',
+    tag: '箱根特批',
+    desc: '滑步距离 +28% 且留下 2.4 秒温泉水迹：敌人踩上变零摩擦冰壶、击飞距离暴涨！',
+    synergy: '箱根西行线与推手流绝配，连发保龄球灌左门！',
+  },
+  {
+    id: 'sulfur_egg_pop',
+    archetype: 'tech',
+    hakoneBonus: true,
+    name: '大涌谷黑蛋附魔',
+    tag: '箱根特批',
+    desc: '打碎啤酒筐/木桶/贩卖机或甩出活人时，额外爆出 1 颗青蓝硫磺黑蛋砸向最近敌人炸碎护甲！',
+    synergy: '拆迁流 × 拎摔流 × 箱根野猴双倍爆破！',
+  },
+  {
+    id: 'steam_parry_mist',
+    archetype: 'tech',
+    hakoneBonus: true,
+    name: '秘汤回气雾',
+    tag: '箱根特批',
+    desc: '完美弹反释放热汤白雾：短暂减速周围 140px 敌人 1.6s，并使下一次绝闪伤害 +2！',
+    synergy: '当身绝闪流面对浮世绘番长与驿传团长的顶级对刀神卡！',
   },
 ]);
 
@@ -812,13 +1029,337 @@ export const SHINJUKU_STATIONS = Object.freeze([
   },
 ]);
 
+// v1.4 Secret Hakone Westbound Route (5-Stage B-Side Veteran Route: Left-Door Boarding! Unlocks after 1 Clear!)
+export const HAKONE_STATIONS = Object.freeze([
+  {
+    index: 2,
+    code: 'ST-02W',
+    branch: 'hakone',
+    doorSide: -1,
+    hasFootbath: true,
+    name: '西行第2站 · 小田原城门枢纽',
+    subtitle: '【箱根下行改道!!】全线改为「往左塞门 ◀」× 投币足汤滑冰带（敌我冲刺与击飞全 ×1.45）！',
+    props: [
+      { kind: 'crate', x: 560, y: 245 },
+      { kind: 'crate', x: 430, y: 455 },
+      { kind: 'vending', x: 640, y: 225 },
+      { kind: 'glass', x: 350, y: 345 },
+    ],
+    waves: [
+      ['yukata_curler', 'selfie_tourist', 'tripod_railfan', 'onsen_monkey', 'phone_walker'],
+      ['yukata_curler', 'yukata_curler', 'tripod_railfan', 'selfie_tourist', 'tour_guide', 'onsen_monkey'],
+    ],
+    restockProps: [{ kind: 'crate' }, { kind: 'crate' }, { kind: 'extinguisher' }],
+  },
+  {
+    index: 3,
+    code: 'ST-03W',
+    branch: 'hakone',
+    doorSide: -1,
+    hasSwitchback: true,
+    isBossStation: true,
+    name: '西行第3站 · 箱根登山道之字坡',
+    subtitle: '中 Boss《箱根驿传 · 铁脚团长》× 10 秒之字折返坡（蓝顺坡爆灌左门 ↔ 红逆坡弹反反杀）！',
+    props: [
+      { kind: 'crate', x: 465, y: 250 },
+      { kind: 'crate', x: 465, y: 455 },
+      { kind: 'extinguisher', x: 615, y: 345 },
+      { kind: 'vending', x: 690, y: 225 },
+    ],
+    waves: [['boss_ekiden_captain', 'yukata_curler', 'selfie_tourist', 'onsen_monkey']],
+    restockProps: [{ kind: 'crate' }, { kind: 'extinguisher' }],
+  },
+  {
+    index: 4,
+    code: 'ST-04W',
+    branch: 'hakone',
+    doorSide: -1,
+    hasGeysers: true,
+    name: '西行第4站 · 强罗绣球花蒸汽站',
+    subtitle: '大涌谷蒸汽间歇泉（白→黄→红敌我无差别爆喷!!）× 5 种箱根奇葩乘客高压混编！',
+    props: [
+      { kind: 'crate', x: 540, y: 245 },
+      { kind: 'crate', x: 540, y: 465 },
+      { kind: 'glass', x: 365, y: 345 },
+      { kind: 'extinguisher', x: 650, y: 345 },
+    ],
+    waves: [
+      ['tripod_railfan', 'yukata_curler', 'selfie_tourist', 'onsen_monkey', 'tour_guide', 'yukata_curler'],
+      ['tripod_railfan', 'tripod_railfan', 'yukata_curler', 'onsen_monkey', 'onsen_monkey', 'tour_guide', 'selfie_tourist'],
+    ],
+    restockProps: [{ kind: 'crate' }, { kind: 'extinguisher' }, { kind: 'glass' }],
+  },
+  {
+    index: 5,
+    code: 'ST-05W',
+    branch: 'hakone',
+    doorSide: -1,
+    hasBoilingRim: true,
+    isBossStation: true,
+    name: '西行终站 · 大涌谷秘汤露天终电',
+    subtitle: '箱根终极 Boss《大涌谷秘汤 · 浮世绘番长》— 反踹桧木澡盆破防，迎浪尖右键破浪弹反秘汤海啸!!',
+    props: [
+      { kind: 'crate', x: 455, y: 235 },
+      { kind: 'crate', x: 455, y: 465 },
+      { kind: 'vending', x: 645, y: 225 },
+      { kind: 'hot_drink', x: 645, y: 475 },
+      { kind: 'extinguisher', x: 545, y: 350 },
+    ],
+    waves: [['boss_onsen_okami', 'yukata_curler', 'onsen_monkey', 'selfie_tourist']],
+    restockProps: [{ kind: 'crate' }, { kind: 'extinguisher' }],
+  },
+]);
+
+// v1.4 BOSS RUSH (6-Boss Nationwide Last-Train Tournament — High-Intensity Gauntlet!)
+export const BOSS_RUSH_ROUNDS = Object.freeze([
+  {
+    index: 1,
+    code: 'BR-01',
+    name: '连战 1/6 · 茅崎暴雨 · 巨伞剑豪',
+    subtitle: 'Boss Rush 第一关：绕背破伞或弹反暴雨居合！',
+    isBossStation: true,
+    props: [{ kind: 'crate', x: 420, y: 245 }, { kind: 'crate', x: 590, y: 455 }],
+    waves: [['boss_umbrella_ronin', 'phone_walker', 'can_tosser']],
+    restockProps: [{ kind: 'crate' }],
+  },
+  {
+    index: 2,
+    code: 'BR-02',
+    name: '连战 2/6 · 横滨居酒屋 · 醉酒课长',
+    subtitle: 'Boss Rush 第二关：弹反三连醉步与回旋公文包！',
+    isBossStation: true,
+    props: [{ kind: 'crate', x: 420, y: 345 }, { kind: 'extinguisher', x: 580, y: 245 }],
+    waves: [['boss_drunk_chief', 'linked_drunks', 'backpack_spinner']],
+    restockProps: [{ kind: 'crate' }],
+  },
+  {
+    index: 3,
+    code: 'BR-03',
+    name: '连战 3/6 · 东京丸之内 · 返乡巨汉',
+    subtitle: 'Boss Rush 第三关：破除强化巨箱护甲推进终电！',
+    isBossStation: true,
+    props: [{ kind: 'vending', x: 380, y: 235 }, { kind: 'crate', x: 540, y: 455 }, { kind: 'extinguisher', x: 480, y: 345 }],
+    waves: [['boss_luggage_tower', 'can_tosser', 'luggage_blocker']],
+    restockProps: [{ kind: 'crate' }, { kind: 'extinguisher' }],
+  },
+  {
+    index: 4,
+    code: 'BR-04',
+    branch: 'hakone',
+    doorSide: -1,
+    hasSwitchback: true,
+    name: '连战 4/6 · 箱根登山道 · 驿传铁脚团长',
+    subtitle: 'Boss Rush 第四关（往左塞门!）：弹反冲刺或拦截接棒队员！',
+    isBossStation: true,
+    props: [{ kind: 'crate', x: 465, y: 255 }, { kind: 'crate', x: 465, y: 455 }, { kind: 'hot_drink', x: 650, y: 345 }],
+    waves: [['boss_ekiden_captain', 'yukata_curler', 'tripod_railfan']],
+    restockProps: [{ kind: 'crate' }],
+  },
+  {
+    index: 5,
+    code: 'BR-05',
+    branch: 'shinjuku',
+    hasLeftExpress: true,
+    name: '连战 5/6 · 新宿歌舞伎町 · 香槟塔夜王',
+    subtitle: 'Boss Rush 第五关（底片反色夜战!）：逐层砸碎天价黄金香槟塔！',
+    isBossStation: true,
+    props: [{ kind: 'vending', x: 375, y: 225 }, { kind: 'crate', x: 540, y: 345 }, { kind: 'extinguisher', x: 470, y: 455 }],
+    waves: [['boss_champagne_king', 'flash_streamer', 'shoulder_checker']],
+    restockProps: [{ kind: 'crate' }, { kind: 'extinguisher' }],
+  },
+  {
+    index: 6,
+    code: 'BR-06',
+    branch: 'hakone',
+    doorSide: -1,
+    hasBoilingRim: true,
+    name: '连战 6/6 · 大涌谷秘汤 · 浮世绘番长',
+    subtitle: 'Boss Rush 最终决战（往左塞门!）：反踹温泉木桶，破浪弹反秘汤海啸!!',
+    isBossStation: true,
+    props: [{ kind: 'crate', x: 460, y: 245 }, { kind: 'crate', x: 460, y: 460 }, { kind: 'hot_drink', x: 645, y: 350 }],
+    waves: [['boss_onsen_okami', 'onsen_monkey', 'yukata_curler']],
+    restockProps: [{ kind: 'crate' }, { kind: 'extinguisher' }],
+  },
+]);
+
+export function getRouteStationCount(state) {
+  if (state && state.mode === 'boss_rush') return BOSS_RUSH_ROUNDS.length;
+  if (state && state.route === 'hakone') return 5;
+  return STATIONS.length;
+}
+
 export function getActiveStation(state, idx = null) {
   const i = idx === null ? (state ? state.stationIndex : 0) : idx;
+  if (state && state.mode === 'boss_rush') {
+    return BOSS_RUSH_ROUNDS[clamp(i, 0, BOSS_RUSH_ROUNDS.length - 1)];
+  }
+  if (state && state.route === 'hakone' && i >= 1) {
+    return HAKONE_STATIONS[clamp(i - 1, 0, HAKONE_STATIONS.length - 1)];
+  }
   if (state && state.route === 'shinjuku' && i >= 4) {
     return SHINJUKU_STATIONS[clamp(i - 4, 0, SHINJUKU_STATIONS.length - 1)];
   }
   return STATIONS[clamp(i, 0, STATIONS.length - 1)];
 }
+
+// v1.4 Anti-Glare Hard-Mode Boss Reward Skins ("时尚小垃圾" — crisp silhouette & restrained micro-accents!)
+export const PLAYER_SKINS = Object.freeze([
+  {
+    id: 'default',
+    name: '经典执勤白手套',
+    unlockHint: '初始执勤制服',
+    jacket: '#0B0E14',
+    tie: '#00D1FF',
+    hatBand: '#FFD21E',
+    accent: '#00D1FF',
+  },
+  {
+    id: 'umbrella_coat',
+    name: '晴天 · 巨伞青衣',
+    unlockHint: '高难模式击败「透明巨伞剑豪」解锁',
+    jacket: '#0E2438',
+    tie: '#7CF3FF',
+    hatBand: '#00D1FF',
+    accent: '#00D1FF',
+    hasRainCollar: true,
+  },
+  {
+    id: 'night_king',
+    name: '歌舞伎 · 夜王黑金装',
+    unlockHint: '高难模式击败「香槟塔夜王」解锁',
+    jacket: '#FAF8F2',
+    tie: '#FFD21E',
+    hatBand: '#FFD21E',
+    accent: '#FFD21E',
+    goldTrim: true,
+  },
+  {
+    id: 'onsen_haori',
+    name: '秘汤 · 温泉羽织',
+    unlockHint: '高难模式击败「大涌谷秘汤 · 浮世绘番长」解锁',
+    jacket: '#7A1A26',
+    tie: '#F7E7CE',
+    hatBand: '#FFD21E',
+    accent: '#FF7A00',
+    hasHeadTowel: true,
+  },
+  {
+    id: 'god_ex_gloves',
+    name: '神罚 · 赤金特级礼服',
+    unlockHint: '通关「终电神罚 EX」解锁',
+    jacket: '#090A0D',
+    tie: '#FF2E63',
+    hatBand: '#FFD21E',
+    accent: '#FF2E63',
+    crimsonVisor: true,
+    goldGloveTrim: true,
+  },
+]);
+
+export const SKIN_BY_ID = Object.freeze(
+  Object.fromEntries(PLAYER_SKINS.map((s) => [s.id, s]))
+);
+
+// Lightweight Flavorful Unlockable Station Attendant Badge Charms (zero stat bloat!)
+export const BADGE_CHARMS = Object.freeze([
+  {
+    id: 'none',
+    icon: '🪪',
+    name: '标准见习工牌',
+    accent: '#94A3B8',
+    unlockHint: '初始自带',
+    effect: '无附加机制，原汁原味纯素执勤。',
+  },
+  {
+    id: 'onsen_wood_tag',
+    icon: '♨',
+    name: '桧木温泉浴牌',
+    accent: '#00D1FF',
+    unlockHint: '通关任意路线 1 次解锁',
+    effect: '200% 彩页爆发期间移速 +15%，且所有推挤/撞击给敌人附加 2 秒温泉蒸汽减速（不加护盾，保持神罚含金量）。',
+  },
+  {
+    id: 'white_gloves_pro',
+    icon: '🧤',
+    name: '特勤加厚白手套',
+    accent: '#FFD21E',
+    unlockHint: '累计塞门 ≥ 30 人解锁',
+    effect: '抓取判定范围 +25%，拎人甩飞速度 +20%，人肉保龄球更暴力。',
+  },
+  {
+    id: 'cracked_pocket_watch',
+    icon: '⏱',
+    name: '裂纹铁道怀表',
+    accent: '#FF2E63',
+    unlockHint: '通关「终电噩梦」或任意神罚解锁',
+    effect: '弹反窗口收窄 15%，但绝闪瞬步伤害/击飞 +35% 且额外 +15% 怒气。',
+  },
+  {
+    id: 'neon_vip_pass',
+    icon: '🥂',
+    name: '歌舞伎町黑卡',
+    accent: '#D966FF',
+    unlockHint: '进入新宿夜战线或单局账单 ≥ ¥300万 解锁',
+    effect: '每站开局额外空投 1 筐啤酒，全道具爆破复旧费 ×1.35。',
+  },
+  {
+    id: 'hakone_omamori',
+    icon: '⛩',
+    name: '箱根登山御守',
+    accent: '#22D98A',
+    unlockHint: '通关箱根秘汤线或 Boss Rush 解锁',
+    effect: '滑步冷却 -15%，擦身闪避时额外获得 +12% 超载怒气。',
+  },
+]);
+
+export const BADGE_BY_ID = Object.freeze(
+  Object.fromEntries(BADGE_CHARMS.map((b) => [b.id, b]))
+);
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  shakeScale: 1,
+  cleanVfx: false,
+  showTimingBar: false,
+  keybinds: Object.freeze({
+    attack: 'KeyJ',
+    parry: 'KeyK',
+    dash: 'Space',
+    ult: 'KeyE',
+  }),
+});
+
+export const DOJO_PRESETS = Object.freeze([
+  { id: 'parry', key: '1', name: '红光冲锋弹反', sub: '练右键弹反拍点 + 左键绝闪瞬步', kind: 'door_rusher' },
+  { id: 'curler', key: '2', name: '红蓝浴衣冰壶', sub: '红光弹反 / 蓝光左键拍飞反杀', kind: 'yukata_curler' },
+  { id: 'monkey', key: '3', name: '黑蛋反拍练习', sub: '左/右键将抛来的黑蛋拍回去炸翻野猴', kind: 'onsen_monkey' },
+  { id: 'grab', key: '4', name: '拎人砸筐实战', sub: '右键拎起失衡怪或啤酒筐，砸向人群/Boss', kind: 'phone_walker' },
+  { id: 'boss', key: '5', name: 'Boss 破甲模拟', sub: '无限血模拟 Boss 破甲、断招与塞门处决', kind: 'boss_drunk_chief' },
+]);
+
+export const CODEX_DOSSIERS = Object.freeze([
+  { kind: 'phone_walker', route: '湘南', bio: '死盯手机步速极慢，是最顺手的人肉保龄球起手球。' },
+  { kind: 'door_rusher', route: '湘南', bio: '听见关门铃就红温直冲，最适合用当身弹反送进车厢。' },
+  { kind: 'backpack_spinner', route: '湘南', bio: '硬壳大双肩包原地乱甩，找准抬手红光即可弹反破招。' },
+  { kind: 'luggage_blocker', route: '湘南', bio: '拖着大号行李箱死堵闸口，满蓄重推或拎人砸可正面碎盾。' },
+  { kind: 'can_tosser', route: '湘南', bio: '边走边丢易拉罐的夜归醉汉，反手弹回罐子直接教他做人。' },
+  { kind: 'megaphone_caller', route: '湘南', bio: '拿着高音喇叭催发车，会给全员上狂暴 Buff，优先踹进门。' },
+  { kind: 'linked_drunks', route: '新宿', bio: '勾肩搭背双人醉鬼，伤害翻倍但一发击飞即可双杀塞门。' },
+  { kind: 'flash_streamer', route: '新宿', bio: '深夜直播狂按闪光灯致盲，弹反闪光波或拎起砸人反震群怪。' },
+  { kind: 'grumpy_ojisan', route: '新宿', bio: '脾气暴躁的末班老登，被碰一下就暴走追着人硬刚。' },
+  { kind: 'shoulder_checker', route: '新宿', bio: '新宿名产「撞人族」，带突袭冲撞但弹反后极易撞成乱斗球。' },
+  { kind: 'golden_dodger', route: '车厢', bio: '浑身金光的逃票惯犯，12 秒内轰出贯通门即白嫖免费批条。' },
+  { kind: 'yukata_curler', route: '箱根', bio: '脚底打滑的温泉醉客：红光滑铲需弹反，蓝光失控可一掌拍飞！' },
+  { kind: 'tripod_railfan', route: '箱根', bio: '架三脚架占位的铁道迷，正面防轻推且快门扇形闪光极危险。' },
+  { kind: 'selfie_tourist', route: '箱根', bio: '举超长自拍杆乱扫，打断杆子后立刻老实。' },
+  { kind: 'onsen_monkey', route: '箱根', bio: '爱抢温泉黑蛋的野猴，黑蛋可反拍轰炸，拎起砸地还会泼汤减速。' },
+  { kind: 'tour_guide', route: '箱根', bio: '吹哨集合全团冲锋的领队，把他塞进门全团立刻迷路眩晕！' },
+  { kind: 'boss_umbrella_ronin', route: 'Boss·湘南', isBoss: true, bio: 'ST-02 中 Boss。雨夜挥伞掀狂风，破掉伞盾即可送进列车。' },
+  { kind: 'boss_drunk_chief', route: 'Boss·湘南', isBoss: true, bio: 'ST-04 中 Boss。醉醺醺挥舞公文包，二阶段三连冲刺压迫感十足。' },
+  { kind: 'boss_luggage_tower', route: 'Boss·湘南', isBoss: true, bio: '湘南终局 Boss。堆成高塔的行李巨人，破甲后是最佳塞门窗口。' },
+  { kind: 'boss_champagne_king', route: 'Boss·新宿', isBoss: true, bio: '新宿夜战 Boss。歌舞伎町香槟塔夜王，弹反香槟木塞直破金甲。' },
+  { kind: 'boss_ekiden_captain', route: 'Boss·箱根', isBoss: true, bio: '箱根中 Boss。箱根驿传铁脚团长，二阶段绕场接力高速冲线。' },
+  { kind: 'boss_onsen_okami', route: 'Boss·箱根', isBoss: true, bio: '箱根终局 Boss。扛着巨型桧木浴桶的大涌谷浮世绘番长！' },
+]);
 
 // Hard Mode (Base A: 终电噩梦) + 8 Optional B Pacts (4 常规加压 + 4 绝望神罚 EX!)
 export const HARD_PACTS = Object.freeze([
@@ -971,6 +1512,14 @@ export function evaluateAchievements(state) {
       desc: `开启「${dm.badge}」高难协议成功准点完结！`,
       color: dm.pactCount >= HARD_PACTS.length ? '#FFD21E' : '#FF2E63',
     });
+    if (dm.pactCount >= HARD_PACTS.length && (!state.equippedBadge || state.equippedBadge === 'none')) {
+      badges.push({
+        id: 'pure_god_ex',
+        title: '纯素神罚',
+        desc: '未佩戴任何工牌挂件，纯素铁腕打穿终电神罚 EX！',
+        color: '#FFD21E',
+      });
+    }
   }
   if (state.victory && state.route === 'shinjuku' && state.mode === 'mainline') {
     badges.push({
@@ -978,6 +1527,22 @@ export function evaluateAchievements(state) {
       title: '强行改道 · 新宿制霸',
       desc: '砸爆横滨道岔改道湘南新宿线，击碎歌舞伎町香槟塔夜王！',
       color: '#FF2E63',
+    });
+  }
+  if (state.victory && state.route === 'hakone' && state.mode === 'mainline') {
+    badges.push({
+      id: 'hakone_clear',
+      title: '公费泡汤 · 箱根制霸',
+      desc: '砸开平冢左栏改道西行箱根登山线，破浪击退大涌谷秘汤浮世绘番长！',
+      color: '#FF7A00',
+    });
+  }
+  if (state.victory && state.mode === 'boss_rush') {
+    badges.push({
+      id: 'boss_rush_clear',
+      title: '全国终电 · 6大Boss制霸',
+      desc: '在终电格斗大会中一口气连克 6 位双阶段 Boss！',
+      color: '#FFD21E',
     });
   }
   if (state.victory && totalKo > 0 && state.floorKoCount === 0) {

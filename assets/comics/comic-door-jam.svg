@@ -1,0 +1,53 @@
+<svg width="380" height="340" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 340">
+  <defs>
+    <pattern id="st2" width="7" height="7" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#090A0D" opacity="0.2"/>
+    </pattern>
+  </defs>
+  <rect width="380" height="340" fill="#DDE3EC"/>
+  <rect width="380" height="340" fill="url(#st2)"/>
+  <rect x="0" y="212" width="380" height="18" fill="#228B54"/>
+  <rect x="0" y="230" width="380" height="12" fill="#F07C19"/>
+  <rect x="0" y="210" width="380" height="3" fill="#090A0D"/>
+  <rect x="0" y="242" width="380" height="3" fill="#090A0D"/>
+
+  <!-- Towering jammed train doorway -->
+  <rect x="52" y="18" width="276" height="322" fill="#182030" stroke="#090A0D" stroke-width="6"/>
+  <rect x="56" y="22" width="74" height="314" fill="#C4CEDC" stroke="#090A0D" stroke-width="5"/>
+  <rect x="70" y="42" width="46" height="114" rx="5" fill="#243248" stroke="#090A0D" stroke-width="4"/>
+  <rect x="250" y="22" width="74" height="314" fill="#C4CEDC" stroke="#090A0D" stroke-width="5"/>
+  <rect x="264" y="42" width="46" height="114" rx="5" fill="#243248" stroke="#090A0D" stroke-width="4"/>
+  <rect x="124" y="22" width="11" height="314" fill="#090A0D"/>
+  <rect x="245" y="22" width="11" height="314" fill="#090A0D"/>
+
+  <!-- Squished passengers pressed on BOTH tall door windows + center salaryman! -->
+  <g stroke="#090A0D" stroke-width="4" stroke-linejoin="round">
+    <circle cx="94" cy="96" r="20" fill="#F7DEC4"/>
+    <path d="M84,90 L92,96 L84,102 M104,90 L96,96 L104,102" fill="none" stroke-width="3"/>
+    <ellipse cx="94" cy="108" rx="6" ry="4" fill="#FF2E63"/>
+    <circle cx="286" cy="94" r="20" fill="#F7DEC4"/>
+    <circle cx="280" cy="92" r="3" fill="#090A0D"/><circle cx="292" cy="92" r="3" fill="#090A0D"/>
+    <rect x="276" y="104" width="20" height="8" rx="3" fill="#090A0D"/>
+
+    <!-- Center wedged commuter -->
+    <path d="M142,146 Q190,126 238,146 L246,270 L134,270 Z" fill="#2B3548"/>
+    <circle cx="190" cy="96" r="28" fill="#F7DEC4"/>
+    <path d="M160,92 Q168,58 194,60 Q220,60 220,92 L206,82 L190,85 L174,80 Z" fill="#181C24"/>
+    <path d="M174,88 L184,96 L174,104 M206,88 L196,96 L206,104" fill="none" stroke-width="3.5"/>
+    <ellipse cx="190" cy="112" rx="10" ry="8" fill="#FF2E63"/>
+
+    <!-- Giant 28-inch cyan hardcase wedged right across door jaws -->
+    <g transform="translate(190, 198) rotate(-8)">
+      <rect x="-86" y="-40" width="172" height="80" rx="10" fill="#00B8EA" stroke="#090A0D" stroke-width="5.5"/>
+      <line x1="-54" y1="-40" x2="-54" y2="40" stroke="#090A0D" stroke-width="3.5"/>
+      <line x1="0" y1="-40" x2="0" y2="40" stroke="#090A0D" stroke-width="3.5"/>
+      <line x1="54" y1="-40" x2="54" y2="40" stroke="#090A0D" stroke-width="3.5"/>
+      <rect x="-26" y="-52" width="52" height="14" rx="4" fill="#181C24"/>
+      <rect x="-46" y="-14" width="38" height="22" fill="#FFD21E" stroke="#090A0D" stroke-width="2.5"/>
+      <text x="-27" y="2" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="12" fill="#090A0D" stroke="none">28寸</text>
+    </g>
+  </g>
+  <polygon points="128,176 98,158 112,184 92,200 126,196" fill="#FFD21E" stroke="#090A0D" stroke-width="3.5"/>
+  <polygon points="252,190 284,174 268,198 288,214 254,210" fill="#FFD21E" stroke="#090A0D" stroke-width="3.5"/>
+  <text x="190" y="54" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="30" fill="#FF2E63" stroke="#090A0D" stroke-width="6" paint-order="stroke">ギューッ!!</text>
+</svg>

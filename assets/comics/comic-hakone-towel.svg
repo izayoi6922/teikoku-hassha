@@ -1,0 +1,51 @@
+<svg width="480" height="260" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 260">
+  <!-- Warm cedar-wood bathhouse backdrop -->
+  <rect width="480" height="260" fill="#E8D7B8"/>
+  <!-- Vertical hinoki cedar planks -->
+  <g stroke="#B89768" stroke-width="2.5">
+    <line x1="60" y1="0" x2="60" y2="260"/><line x1="120" y1="0" x2="120" y2="260"/>
+    <line x1="180" y1="0" x2="180" y2="260"/><line x1="240" y1="0" x2="240" y2="260"/>
+    <line x1="300" y1="0" x2="300" y2="260"/><line x1="360" y1="0" x2="360" y2="260"/>
+    <line x1="420" y1="0" x2="420" y2="260"/>
+  </g>
+  <!-- Hanging crimson ゆ (hot spring) noren curtain top-right -->
+  <g stroke="#090A0D" stroke-width="4">
+    <rect x="316" y="0" width="66" height="86" fill="#C8372D"/>
+    <rect x="392" y="0" width="66" height="86" fill="#C8372D"/>
+    <text x="349" y="56" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="34" fill="#FAF8F2" stroke="none">ゆ</text>
+    <text x="425" y="56" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="32" fill="#FFD21E" stroke="none">♨</text>
+  </g>
+
+  <!-- Billowing ivory hot-spring steam clouds -->
+  <g fill="#FAF8F2" opacity="0.72">
+    <circle cx="72" cy="186" r="46"/><circle cx="132" cy="202" r="40"/>
+    <circle cx="364" cy="176" r="48"/><circle cx="428" cy="196" r="44"/>
+  </g>
+
+  <!-- Deadpan cool Hero sitting calm with white folded towel balanced on railway cap! -->
+  <g transform="translate(216, 134)" stroke="#090A0D" stroke-width="4.5" stroke-linejoin="round">
+    <path d="M-74,120 L-56,34 Q0,18 56,34 L74,120 Z" fill="#182236"/>
+    <!-- Warm steam-blush deadpan face -->
+    <path d="M-36,-38 L36,-38 L32,20 Q0,34 -32,20 Z" fill="#F6D5B8"/>
+    <ellipse cx="-20" cy="4" rx="8" ry="4" fill="#FF7A8A" stroke="none" opacity="0.65"/>
+    <ellipse cx="20" cy="4" rx="8" ry="4" fill="#FF7A8A" stroke="none" opacity="0.65"/>
+    <!-- Calm cool shades -->
+    <rect x="-30" y="-18" width="26" height="14" fill="#090A0D"/>
+    <rect x="4" y="-18" width="26" height="14" fill="#090A0D"/>
+    <line x1="-10" y1="14" x2="10" y2="14" stroke-width="3.5"/>
+    <!-- White station cap -->
+    <path d="M-46,-40 L-38,-72 L38,-72 L46,-40 Z" fill="#FAF8F2"/>
+    <rect x="-44" y="-48" width="88" height="8" fill="#FFD21E"/>
+    <path d="M-50,-38 Q0,-30 50,-38 L42,-32 Q0,-25 -42,-32 Z" fill="#090A0D"/>
+    <!-- Neatly folded fluffy white ONSEN TOWEL perched on top of cap!! -->
+    <rect x="-30" y="-92" width="60" height="22" rx="8" fill="#FFFFFF"/>
+    <line x1="-22" y1="-81" x2="22" y2="-81" stroke="#00B8EA" stroke-width="3"/>
+  </g>
+
+  <!-- Hinoki wooden bath bucket beside hero (left) -->
+  <g transform="translate(82, 166)" stroke="#090A0D" stroke-width="4">
+    <polygon points="-34,-18 34,-18 28,28 -28,28" fill="#D9A76A"/>
+    <line x1="-32" y1="0" x2="32" y2="0" stroke="#C8372D" stroke-width="4"/>
+    <line x1="-30" y1="14" x2="30" y2="14" stroke="#C8372D" stroke-width="4"/>
+  </g>
+</svg>
