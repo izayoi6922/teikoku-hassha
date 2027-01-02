@@ -3605,6 +3605,98 @@ function drawEnemyTelegraphs(ctx, state) {
         ctx.lineWidth = 4;
         ctx.strokeRect(0, -e.r, len, e.r * 2);
       }
+    } else if (e.kind === 'tripod_railfan') {
+      // 1:1 Camera Viewfinder Shutter Cone (178px, ±44 deg / 0.76 rad) with Autofocus Brackets!
+      const angle = Math.atan2(e.attackDirY, e.attackDirX);
+      const rCone = 178;
+      const halfA = 0.76;
+      ctx.translate(e.x, e.y);
+      ctx.rotate(angle);
+      ctx.fillStyle = progress > 0.72 ? 'rgba(255, 210, 30, 0.36)' : 'rgba(255, 46, 99, 0.22)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, rCone, -halfA, halfA);
+      ctx.closePath();
+      ctx.fill();
+      // Filling focus charge wave
+      ctx.fillStyle = progress > 0.72 ? 'rgba(255, 46, 99, 0.48)' : 'rgba(255, 46, 99, 0.36)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, rCone * progress, -halfA, halfA);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = progress > 0.72 ? COLORS.yellow : COLORS.magenta;
+      ctx.lineWidth = progress > 0.72 ? 4 : 2.8;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, rCone, -halfA, halfA);
+      ctx.closePath();
+      ctx.stroke();
+      // Camera autofocus [ ] bracket shrinking toward center of cone!
+      const fx = 96;
+      const fHalf = 30 * (1 - progress * 0.52);
+      ctx.strokeStyle = progress > 0.72 ? '#FFFFFF' : COLORS.yellow;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(fx - fHalf + 8, -fHalf);
+      ctx.lineTo(fx - fHalf, -fHalf);
+      ctx.lineTo(fx - fHalf, -fHalf + 8);
+      ctx.moveTo(fx + fHalf - 8, -fHalf);
+      ctx.lineTo(fx + fHalf, -fHalf);
+      ctx.lineTo(fx + fHalf, -fHalf + 8);
+      ctx.moveTo(fx - fHalf + 8, fHalf);
+      ctx.lineTo(fx - fHalf, fHalf);
+      ctx.lineTo(fx - fHalf, fHalf - 8);
+      ctx.moveTo(fx + fHalf - 8, fHalf);
+      ctx.lineTo(fx + fHalf, fHalf);
+      ctx.lineTo(fx + fHalf, fHalf - 8);
+      ctx.stroke();
+    } else if (e.kind === 'selfie_tourist' && !e.stickBroken) {
+      // 1:1 Selfie Stick wide frontal sweep arc (102px, ±68 deg / 1.18 rad)
+      const angle = Math.atan2(e.attackDirY, e.attackDirX);
+      const rCone = 102;
+      const halfA = 1.18;
+      ctx.translate(e.x, e.y);
+      ctx.rotate(angle);
+      ctx.fillStyle = 'rgba(255, 46, 99, 0.2)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, rCone, -halfA, halfA);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 46, 99, 0.42)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, rCone * progress, -halfA, halfA);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = progress > 0.7 ? COLORS.yellow : COLORS.magenta;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, rCone, -halfA, halfA);
+      ctx.closePath();
+      ctx.stroke();
+    } else if (e.kind === 'yukata_curler' && !e.curlerBlue) {
+      // Crimson slipping curling-slide corridor (260px)
+      const len = 260;
+      const angle = Math.atan2(e.attackDirY, e.attackDirX);
+      ctx.translate(e.x, e.y);
+      ctx.rotate(angle);
+      ctx.fillStyle = 'rgba(255, 46, 99, 0.18)';
+      ctx.fillRect(0, -e.r, len, e.r * 2);
+      ctx.fillStyle = 'rgba(255, 46, 99, 0.44)';
+      ctx.fillRect(0, -e.r, len * progress, e.r * 2);
+      ctx.strokeStyle = progress > 0.7 ? COLORS.yellow : COLORS.magenta;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(0, -e.r, len, e.r * 2);
+    } else if (e.kind === 'onsen_monkey') {
+      // Compact orange-red egg-toss windup ring
+      ctx.strokeStyle = progress > 0.7 ? COLORS.yellow : '#FF7A00';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, 16 + progress * 14, 0, Math.PI * 2);
+      ctx.stroke();
     } else if (e.kind === 'tour_guide') {
       if (e.tourAttackKind === 'flag_poke') {
         // Solo / close-range Flagpole Jousting Thrust corridor

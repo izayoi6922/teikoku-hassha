@@ -415,6 +415,9 @@ export function updateHakoneEnemyAI(state, e, dt, events, h) {
 
   // Standard stun/launched/dying handling is performed by sim.js before calling updateHakoneEnemyAI,
   // so here e is alive, not grabbed, not dying, not stunned.
+  if (e.railfanFlashTimer > 0) {
+    e.railfanFlashTimer = Math.max(0, e.railfanFlashTimer - dt);
+  }
   const toP = normalize(p.x - e.x, p.y - e.y, -1, 0);
   const dist = toP.len;
   e.facingX = toP.x >= 0 ? 1 : -1;
@@ -545,11 +548,19 @@ export function updateHakoneEnemyAI(state, e, dt, events, h) {
         e.vy = e.attackDirY * 740 * slipBoost;
         e.aiTimer = 0.46;
       } else if (e.kind === 'tripod_railfan') {
-        // Red viewfinder shutter flash cone (175px) — parryable!
-        e.aiTimer = 0.18;
+        // High-visibility camera shutter flash cone (178px, ±44 deg / dot >= 0.72) — 1:1 matched to telegraph!
+        e.aiTimer = 0.22;
+        e.railfanFlashTimer = 0.22;
+        events.push({
+          type: 'camera_flash',
+          x: e.x,
+          y: e.y,
+          dirX: e.attackDirX,
+          dirY: e.attackDirY,
+        });
         const coneDist = Math.hypot(p.x - e.x, p.y - e.y);
         const dot = coneDist > 1 ? ((p.x - e.x) * e.attackDirX + (p.y - e.y) * e.attackDirY) / coneDist : 1;
-        if (coneDist <= 178 && dot >= 0.48) {
+        if (coneDist <= 178 && dot >= 0.72) {
           const isParry =
             (p.action === 'parry' && p.phase === 'active') ||
             (p.action === 'dash' && h.hasPerk(state, 'fusion_phantom_ram') && p.phaseTimer <= T.DASH_DURATION_SEC * 0.58);
@@ -560,6 +571,9 @@ export function updateHakoneEnemyAI(state, e, dt, events, h) {
             e.aiTimer = 2.0;
             state.parryCount += 1;
             p.iframeTimer = Math.max(p.iframeTimer, T.PARRY_SUCCESS_IFRAME_SEC);
+            p.shunpoActive = true;
+            p.shunpoTargetId = e.id;
+            p.shunpoElapsed = 0;
             h.emitShockwave(state, e.x, e.y, 130, 1, 420, 1.1, -1, events, 1);
             events.push({ type: 'parry_success', x: p.x, y: p.y, dirX: -e.attackDirX, dirY: -e.attackDirY, targetX: e.x, targetY: e.y });
             events.push({ type: 'weather_callout', x: e.x, y: e.y, text: '📸 拍爆镜头!!', color: '#00D1FF' });

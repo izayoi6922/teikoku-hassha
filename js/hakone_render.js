@@ -746,150 +746,355 @@ export function drawHakoneEnemyBody(ctx, e, drawY, time) {
   ctx.scale(e.squashX || 1, e.squashY || 1);
 
   if (e.kind === 'yukata_curler') {
-    // STRICT 50ms RED-DANGER vs CYAN-WEAPON VISUAL DISTINCTION!
+    // STRICT 50ms RED-DANGER vs CYAN-WEAPON VISUAL DISTINCTION + High-Detail Onsen Yukata Standee!
     const isBlue = Boolean(e.curlerBlue);
+    const sliding = e.aiState === 'attack' || Math.hypot(e.vx || 0, e.vy || 0) > 220;
     if (isBlue) {
+      ctx.save();
       ctx.strokeStyle = COLORS.cyan;
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 3.8;
+      ctx.setLineDash([12, 6]);
       ctx.beginPath();
-      ctx.arc(0, -22, 30, 0, Math.PI * 2);
+      ctx.arc(0, -24, 31, time * 8, time * 8 + Math.PI * 2);
       ctx.stroke();
-    } else if (e.aiState === 'windup' || e.aiState === 'attack') {
-      ctx.strokeStyle = COLORS.magenta;
-      ctx.lineWidth = 4;
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    if (sliding) {
+      // Crisp sliding water/splash streaks at geta base
+      ctx.strokeStyle = isBlue ? COLORS.cyan : 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(0, -8);
-      ctx.lineTo((e.attackDirX || dir) * 95, -8 + (e.attackDirY || 0) * 95);
+      ctx.moveTo(-dir * 12, -3);
+      ctx.lineTo(-dir * 34, -3);
+      ctx.moveTo(-dir * 10, -8);
+      ctx.lineTo(-dir * 26, -11);
       ctx.stroke();
     }
-    drawStridingFeet(ctx, time, e.id, '#9C6635', true);
-    // Tapered flared Yukata kimono standee + wide sleeves + diagonal collar!
-    ctx.fillStyle = flash ? '#FFFFFF' : isBlue ? COLORS.cyan : '#D94E28';
+    drawStridingFeet(ctx, time, e.id, '#A66A36', true);
+
+    const robeCol = flash ? '#FFFFFF' : isBlue ? COLORS.cyan : '#D64526';
+    const sleeveCol = flash ? '#FFFFFF' : isBlue ? '#009EC4' : '#A9321A';
+    // Wide draped Japanese Yukata sleeves (振袖) behind torso!
+    ctx.fillStyle = sleeveCol;
     ctx.strokeStyle = '#0B0E14';
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-14, -38);
+    ctx.lineTo(-24, -20);
+    ctx.lineTo(-14, -14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(14, -38);
+    ctx.lineTo(24, -20);
+    ctx.lineTo(14, -14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Tapered flared Yukata kimono body + traditional stripe/hem pattern!
+    ctx.fillStyle = robeCol;
     ctx.beginPath();
     ctx.moveTo(-18, -5);
-    ctx.lineTo(-14, -38);
-    ctx.lineTo(14, -38);
+    ctx.lineTo(-14, -39);
+    ctx.lineTo(14, -39);
     ctx.lineTo(18, -5);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // White kimono V-collar + Gold Obi Sash
+    if (!flash) {
+      ctx.strokeStyle = 'rgba(250, 248, 242, 0.32)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-9, -36);
+      ctx.lineTo(-11, -7);
+      ctx.moveTo(9, -36);
+      ctx.lineTo(11, -7);
+      ctx.stroke();
+      ctx.strokeStyle = '#0B0E14';
+      ctx.lineWidth = 2.4;
+    }
+    // Crisp White Crossed Y-Collar (半衿)
     ctx.fillStyle = '#FAF8F2';
     ctx.beginPath();
-    ctx.moveTo(-8, -38);
-    ctx.lineTo(0, -26);
-    ctx.lineTo(8, -38);
+    ctx.moveTo(-9, -39);
+    ctx.lineTo(0, -25);
+    ctx.lineTo(9, -39);
+    ctx.lineTo(4, -39);
+    ctx.lineTo(0, -31);
+    ctx.lineTo(-4, -39);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
+    // Gold Obi Sash + Hanging Side Knot Tail!
     ctx.fillStyle = isBlue ? '#FFFFFF' : COLORS.yellow;
-    ctx.fillRect(-15, -22, 30, 7);
-    ctx.strokeRect(-15, -22, 30, 7);
-    drawTriggerHead(ctx, -47, 11, dir, '#0B0E14', '#F5F0E2', false);
-    // White hachimaki twisted headband
+    ctx.fillRect(-15.5, -23, 31, 7.5);
+    ctx.strokeRect(-15.5, -23, 31, 7.5);
+    ctx.beginPath();
+    ctx.moveTo(-dir * 10, -15.5);
+    ctx.lineTo(-dir * 16, -6);
+    ctx.lineTo(-dir * 8, -7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Small ceramic hot-sake tokkuri flask held in front hand!
     ctx.fillStyle = '#FAF8F2';
-    ctx.fillRect(-11, -54, 22, 4);
+    ctx.strokeStyle = '#0B0E14';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(dir * 18, -22, 4.5, 6.5, dir * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#C8372D';
+    ctx.fillRect(dir * 16, -24, 4, 3);
+
+    drawTriggerHead(ctx, -48, 11.5, dir, '#0B0E14', '#F5F0E2', false);
+    // Drunk rosy cheeks!
+    ctx.fillStyle = 'rgba(255, 46, 99, 0.55)';
+    ctx.beginPath();
+    ctx.arc(dir * 5, -45, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    // Twisted white hachimaki headband + knotted tail!
+    ctx.fillStyle = '#FAF8F2';
+    ctx.strokeStyle = '#0B0E14';
+    ctx.lineWidth = 2;
+    ctx.fillRect(-11.5, -56, 23, 4.5);
+    ctx.strokeRect(-11.5, -56, 23, 4.5);
+    ctx.beginPath();
+    ctx.moveTo(-dir * 11, -54);
+    ctx.lineTo(-dir * 18, -50);
+    ctx.lineTo(-dir * 14, -46);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
     if (isBlue) {
       ctx.fillStyle = COLORS.cyan;
       ctx.strokeStyle = '#0B0E14';
       ctx.lineWidth = 3;
       ctx.font = '900 14px sans-serif';
       ctx.textAlign = 'center';
-      ctx.strokeText('滑!!', 0, -64);
-      ctx.fillText('滑!!', 0, -64);
+      ctx.strokeText('滑!! 拍飞!', 0, -66);
+      ctx.fillText('滑!! 拍飞!', 0, -66);
     }
     ctx.restore();
     return true;
   }
 
   if (e.kind === 'tripod_railfan') {
-    if (e.aiState === 'windup') {
-      ctx.save();
-      ctx.fillStyle = 'rgba(255, 46, 99, 0.22)';
-      ctx.strokeStyle = COLORS.magenta;
-      ctx.lineWidth = 2.6;
+    // High-Detail Railway Photographer (3-leg Tripod + Huge White L-Lens + Utility Vest + Blazing Shutter Flash!)
+    const flashBurst = (e.railfanFlashTimer || 0) > 0;
+    if (flashBurst) {
+      const ft = clamp(e.railfanFlashTimer / 0.22, 0, 1);
       const ang = Math.atan2(e.attackDirY || 0, e.attackDirX || dir);
+      ctx.save();
+      ctx.translate(0, -26);
+      ctx.rotate(ang);
+      ctx.globalAlpha = 0.35 + ft * 0.55;
+      ctx.fillStyle = '#FFF7B8';
       ctx.beginPath();
-      ctx.moveTo(0, -26);
-      ctx.arc(0, -26, 165, ang - 0.52, ang + 0.52);
+      ctx.moveTo(16, 0);
+      ctx.arc(0, 0, 178, -0.76, 0.76);
       ctx.closePath();
       ctx.fill();
+      ctx.strokeStyle = COLORS.cyan;
+      ctx.lineWidth = 4;
       ctx.stroke();
       ctx.restore();
     }
+
     drawStridingFeet(ctx, time, e.id, '#1F242D', false);
-    // Bulky Photographer Utility Vest (tapered anime jacket)
-    ctx.fillStyle = flash ? '#FFFFFF' : '#35453A';
+    // Bulky Multi-Pocket Olive Photographer Utility Vest + White Tee Underneath
+    ctx.fillStyle = flash ? '#FFFFFF' : '#324438';
     ctx.strokeStyle = '#0B0E14';
     ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.moveTo(-19, -5);
-    ctx.lineTo(-16, -40);
-    ctx.lineTo(16, -40);
+    ctx.lineTo(-17, -41);
+    ctx.lineTo(17, -41);
     ctx.lineTo(19, -5);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#576B5C';
-    ctx.fillRect(-13, -32, 10, 12);
-    ctx.fillRect(3, -32, 10, 12);
-    drawTriggerHead(ctx, -49, 11.5, dir, '#181C22', '#F5F0E2', true, '#00D1FF');
+    // Center undershirt + zipper + 4 cargo pockets + diagonal black camera neck strap
+    ctx.fillStyle = '#E8E4D8';
+    ctx.fillRect(-3.5, -40, 7, 33);
+    ctx.strokeStyle = '#0B0E14';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-3.5, -40, 7, 33);
+    ctx.fillStyle = '#4F6656';
+    ctx.fillRect(-14, -34, 8.5, 9);
+    ctx.strokeRect(-14, -34, 8.5, 9);
+    ctx.fillRect(5.5, -34, 8.5, 9);
+    ctx.strokeRect(5.5, -34, 8.5, 9);
+    ctx.fillRect(-15, -21, 9.5, 11);
+    ctx.strokeRect(-15, -21, 9.5, 11);
+    ctx.fillRect(5.5, -21, 9.5, 11);
+    ctx.strokeRect(5.5, -21, 9.5, 11);
+    ctx.strokeStyle = '#0B0E14';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-13, -40);
+    ctx.lineTo(13, -10);
+    ctx.stroke();
+
+    // Head + Backward Railfan Baseball Cap + Cyan Glinting Glasses!
+    drawTriggerHead(ctx, -50, 11.5, dir, '#181C22', '#F5F0E2', true, '#00D1FF');
+    ctx.fillStyle = '#1E2A47';
+    ctx.strokeStyle = '#0B0E14';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, -55, 11.5, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Backward cap brim sticking out behind head!
+    ctx.fillStyle = COLORS.yellow;
+    ctx.fillRect(dir > 0 ? -19 : 7, -57, 12, 4.5);
+    ctx.strokeRect(dir > 0 ? -19 : 7, -57, 12, 4.5);
+
     if (!e.shieldBroken) {
-      // Heavy Metallic Tripod + Huge White-Ring Telephoto Lens Shield!
-      ctx.strokeStyle = COLORS.yellow;
-      ctx.lineWidth = 3.5;
+      // Heavy 3-Legged Black Metallic Tripod w/ Yellow Locking Collars!
+      ctx.strokeStyle = '#0B0E14';
+      ctx.lineWidth = 4.2;
       ctx.beginPath();
-      ctx.moveTo(dir * 18, -34);
-      ctx.lineTo(dir * 8, 0);
-      ctx.moveTo(dir * 18, -34);
-      ctx.lineTo(dir * 28, 0);
+      ctx.moveTo(dir * 19, -35);
+      ctx.lineTo(dir * 7, 1);
+      ctx.moveTo(dir * 19, -35);
+      ctx.lineTo(dir * 19, 2);
+      ctx.moveTo(dir * 19, -35);
+      ctx.lineTo(dir * 31, 1);
       ctx.stroke();
+      ctx.fillStyle = COLORS.yellow;
+      ctx.fillRect(dir * 15, -22, 8, 4);
+      ctx.strokeRect(dir * 15, -22, 8, 4);
+
+      // Camera DSLR Body + Huge White Telephoto "Big White" L-Lens + Crimson Ring + Top Flash!
+      ctx.fillStyle = '#141822';
+      ctx.strokeStyle = '#0B0E14';
+      ctx.lineWidth = 2.4;
+      ctx.fillRect(dir > 0 ? 8 : -20, -45, 12, 13);
+      ctx.strokeRect(dir > 0 ? 8 : -20, -45, 12, 13);
+      // Giant white telephoto barrel
+      ctx.fillStyle = '#FAF8F2';
+      ctx.fillRect(dir > 0 ? 18 : -36, -44, 18, 11);
+      ctx.strokeRect(dir > 0 ? 18 : -36, -44, 18, 11);
+      // Iconic Canon-style crimson lens ring + hood!
+      ctx.fillStyle = COLORS.magenta;
+      ctx.fillRect(dir > 0 ? 29 : -32, -44, 3.5, 11);
       ctx.fillStyle = '#0B0E14';
-      ctx.fillRect(dir * 12, -43, 18, 14);
-      ctx.strokeStyle = '#FAF8F2';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(dir * 12, -43, 18, 14);
-      ctx.fillStyle = COLORS.cyan;
-      ctx.fillRect(dir * 26, -41, 4, 10);
+      ctx.fillRect(dir > 0 ? 35 : -41, -46, 6, 15);
+      // Top hot-shoe speedlight flash unit (blinks bright yellow/red during windup!)
+      const warnBlink = e.aiState === 'windup' && Math.floor(time * 22) % 2 === 0;
+      ctx.fillStyle = flashBurst ? '#FFFFFF' : warnBlink ? COLORS.yellow : COLORS.magenta;
+      ctx.fillRect(dir > 0 ? 11 : -19, -53, 8, 8);
+      ctx.strokeRect(dir > 0 ? 11 : -19, -53, 8, 8);
+    }
+    if (e.aiState === 'windup') {
+      ctx.fillStyle = '#0B0E14';
+      ctx.fillRect(-26, -77, 52, 15);
+      ctx.fillStyle = Math.floor(time * 18) % 2 === 0 ? COLORS.yellow : COLORS.magenta;
+      ctx.font = '900 10.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('📸 对焦!!', 0, -66);
     }
     ctx.restore();
     return true;
   }
 
   if (e.kind === 'selfie_tourist') {
+    // High-Detail Resort Tourist (Straw Hat w/ Ribbon + Shades + 免税 Shopping Bag + Animated Swinging Selfie Stick!)
     drawStridingFeet(ctx, time, e.id, '#FF2E63', false);
+    // Resort hoodie/jacket w/ vertical floral/stripe accent + crossbody bag strap
     ctx.fillStyle = flash ? '#FFFFFF' : '#7B3E7E';
     ctx.strokeStyle = '#0B0E14';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(-14, -5);
-    ctx.lineTo(-12, -37);
-    ctx.lineTo(12, -37);
-    ctx.lineTo(14, -5);
+    ctx.moveTo(-15, -5);
+    ctx.lineTo(-13, -38);
+    ctx.lineTo(13, -38);
+    ctx.lineTo(15, -5);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Bright Duty-Free Shopping Bag on off-hand
+    // White resort tee & colorful collar scarf
+    ctx.fillStyle = '#FAF8F2';
+    ctx.fillRect(-5, -36, 10, 26);
+    ctx.strokeStyle = COLORS.yellow;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-10, -37);
+    ctx.lineTo(10, -14);
+    ctx.stroke();
+
+    // Bright Duty-Free "免税" Shopping Bag with handles on off-hand!
+    ctx.strokeStyle = '#0B0E14';
+    ctx.lineWidth = 2.2;
     ctx.fillStyle = COLORS.yellow;
-    ctx.fillRect(-dir * 21, -24, 12, 16);
-    ctx.strokeRect(-dir * 21, -24, 12, 16);
-    drawTriggerHead(ctx, -46, 10.5, dir, '#3B1E3D', '#F5F0E2', true, '#FF2E63');
+    const bagX = dir > 0 ? -25 : 11;
+    ctx.fillRect(bagX, -25, 14, 18);
+    ctx.strokeRect(bagX, -25, 14, 18);
+    ctx.fillStyle = '#E63946';
+    ctx.fillRect(bagX, -19, 14, 6);
+    ctx.beginPath();
+    ctx.arc(bagX + 7, -25, 4, Math.PI, 0);
+    ctx.stroke();
+
+    // Head + Shades + Wide-Brim Vacation Straw Hat w/ Magenta Ribbon!
+    drawTriggerHead(ctx, -47, 10.5, dir, '#3B1E3D', '#F5F0E2', true, '#FF2E63');
+    ctx.fillStyle = '#F2CF7E';
+    ctx.strokeStyle = '#0B0E14';
+    ctx.lineWidth = 2.2;
+    // Hat brim
+    ctx.beginPath();
+    ctx.ellipse(0, -54, 18, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Hat crown + ribbon
+    ctx.beginPath();
+    ctx.arc(0, -54, 10.5, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = COLORS.magenta;
+    ctx.fillRect(-10.5, -56.5, 21, 3.2);
+
     if (!e.stickBroken) {
+      // Dynamic Animated Telescoping Selfie Stick + Glowing Smartphone!
+      const stickAng =
+        e.aiState === 'windup'
+          ? -dir * 0.95
+          : e.aiState === 'attack'
+          ? dir * 0.65
+          : -dir * 0.22;
+      ctx.save();
+      ctx.translate(dir * 10, -28);
+      ctx.rotate(stickAng);
       ctx.strokeStyle = '#0B0E14';
       ctx.lineWidth = 5.5;
       ctx.beginPath();
-      ctx.moveTo(dir * 10, -26);
-      ctx.lineTo(dir * 68, -40);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(dir * 60, -8);
       ctx.stroke();
       ctx.strokeStyle = '#E6ECF5';
       ctx.lineWidth = 2.6;
       ctx.stroke();
+      // Glowing smartphone clamped at tip!
+      ctx.fillStyle = '#0B0E14';
+      ctx.fillRect(dir > 0 ? 54 : -65, -17, 11, 17);
       ctx.fillStyle = COLORS.cyan;
-      ctx.fillRect(dir * 62, -47, 9, 14);
-      ctx.strokeStyle = '#0B0E14';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(dir * 62, -47, 9, 14);
+      ctx.fillRect(dir > 0 ? 56 : -63, -15, 7, 13);
+      if (e.aiState === 'attack') {
+        ctx.strokeStyle = COLORS.magenta;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 62, dir > 0 ? -0.9 : Math.PI - 0.3, dir > 0 ? 0.3 : Math.PI + 0.9);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
     ctx.restore();
     return true;
@@ -1026,71 +1231,145 @@ export function drawHakoneEnemyBody(ctx, e, drawY, time) {
   }
 
   if (e.kind === 'tour_guide') {
+    // High-Detail Japanese Bus Tour Guide (Crimson Uniform + Scarf + Waist Amp + Peaked Cap + Jousting Flag!)
+    const jousting = e.tourAttackKind === 'flag_poke' && (e.aiState === 'windup' || e.aiState === 'attack');
     drawStridingFeet(ctx, time, e.id, '#0B0E14', false);
     ctx.fillStyle = flash ? '#FFFFFF' : '#C8293B';
     ctx.strokeStyle = '#0B0E14';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(-15, -5);
-    ctx.lineTo(-12, -38);
-    ctx.lineTo(12, -38);
-    ctx.lineTo(15, -5);
+    ctx.moveTo(-15.5, -5);
+    ctx.lineTo(-13, -39);
+    ctx.lineTo(13, -39);
+    ctx.lineTo(15.5, -5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Crisp white blouse lapel + golden bow-tie scarf + double-breasted gold buttons + waist megaphone pack!
+    ctx.fillStyle = '#FAF8F2';
+    ctx.beginPath();
+    ctx.moveTo(-7, -39);
+    ctx.lineTo(0, -26);
+    ctx.lineTo(7, -39);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = COLORS.yellow;
-    ctx.fillRect(-4, -36, 8, 16);
-    drawTriggerHead(ctx, -47, 10.5, dir, '#0B0E14', '#F5F0E2', false);
-    // Tour guide cap
+    ctx.fillRect(-3.5, -35, 7, 13);
+    ctx.fillRect(-7, -20, 3, 3);
+    ctx.fillRect(4, -20, 3, 3);
+    // Waist megaphone amplifier pack
+    ctx.fillStyle = '#181C24';
+    ctx.fillRect(-dir * 16, -21, 9, 10);
+    ctx.strokeRect(-dir * 16, -21, 9, 10);
+
+    drawTriggerHead(ctx, -48, 10.5, dir, '#0B0E14', '#F5F0E2', false);
+    // Tilted Japanese Bus-Guide Peaked Cap w/ Gold Emblem!
     ctx.fillStyle = '#C8293B';
-    ctx.fillRect(-10, -58, 20, 7);
-    ctx.strokeRect(-10, -58, 20, 7);
-    // Tall fluttering pennant flag!
     ctx.strokeStyle = '#0B0E14';
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(dir * 12, -16);
-    ctx.lineTo(dir * 12, -78);
-    ctx.stroke();
-    ctx.fillStyle = COLORS.yellow;
-    ctx.beginPath();
-    ctx.moveTo(dir * 12, -78);
-    ctx.lineTo(dir * 46, -66 + Math.sin(time * 14) * 4);
-    ctx.lineTo(dir * 12, -54);
+    ctx.moveTo(-12, -55);
+    ctx.lineTo(-9, -63);
+    ctx.lineTo(11, -61);
+    ctx.lineTo(12, -55);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = COLORS.yellow;
+    ctx.fillRect(-11, -57, 22, 3);
+    // Silver whistle at mouth when rallying!
+    if (e.aiState === 'windup' && e.tourAttackKind !== 'flag_poke') {
+      ctx.fillStyle = '#E6ECF5';
+      ctx.fillRect(dir * 9, -46, 6, 3.5);
+      ctx.strokeStyle = COLORS.yellow;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(dir * 16, -44, 6 + Math.sin(time * 24) * 3, -0.7, 0.7);
+      ctx.stroke();
+    }
+
+    // Tall Fluttering Pennant Flag — TILTS HORIZONTAL LIKE A LANCE DURING JOUST THRUST!
+    ctx.save();
+    ctx.translate(dir * 12, -26);
+    if (jousting) {
+      ctx.rotate(dir > 0 ? Math.PI * 0.48 : -Math.PI * 0.48);
+    }
+    ctx.strokeStyle = '#0B0E14';
+    ctx.lineWidth = 3.6;
+    ctx.beginPath();
+    ctx.moveTo(0, 12);
+    ctx.lineTo(0, -56);
+    ctx.stroke();
+    // Flag pennant with crimson trim + gold emblem
+    ctx.fillStyle = jousting ? COLORS.magenta : COLORS.yellow;
+    ctx.strokeStyle = '#0B0E14';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -56);
+    ctx.lineTo(dir * 38, -44 + Math.sin(time * 14) * 4);
+    ctx.lineTo(0, -32);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Golden spear finial ball at top of flagpole
+    ctx.fillStyle = jousting ? COLORS.yellow : '#FAF8F2';
+    ctx.beginPath();
+    ctx.arc(0, -58, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
     ctx.restore();
     return true;
   }
 
   if (e.kind === 'ekiden_pacer') {
+    // High-Detail Hakone Ekiden Relay Runner (Bib 02 + Flowing Red Tasuki Tail + Headband!)
     drawStridingFeet(ctx, time * 1.4, e.id, '#E63946', false);
     ctx.fillStyle = flash ? '#FFFFFF' : '#FAF8F2';
     ctx.strokeStyle = '#0B0E14';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(-13, -5);
-    ctx.lineTo(-11, -36);
-    ctx.lineTo(11, -36);
-    ctx.lineTo(13, -5);
+    ctx.moveTo(-13.5, -5);
+    ctx.lineTo(-12, -37);
+    ctx.lineTo(12, -37);
+    ctx.lineTo(13.5, -5);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    // Navy side panels + bib number 02
+    ctx.fillStyle = '#1E2A47';
+    ctx.fillRect(-12, -36, 4, 29);
+    ctx.fillRect(8, -36, 4, 29);
+    ctx.fillStyle = '#0B0E14';
+    ctx.font = '900 9px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('02', 0, -17);
+    // Flowing vermilion tasuki sash + fluttering tail!
     ctx.strokeStyle = '#E63946';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 5.5;
     ctx.beginPath();
-    ctx.moveTo(-10, -34);
+    ctx.moveTo(-10, -35);
     ctx.lineTo(10, -8);
     ctx.stroke();
-    drawTriggerHead(ctx, -45, 10, dir, '#0B0E14', '#F5F0E2', false);
+    ctx.beginPath();
+    ctx.moveTo(-dir * 10, -28);
+    ctx.quadraticCurveTo(-dir * 28, -36 + Math.sin(time * 18) * 6, -dir * 38, -22);
+    ctx.stroke();
+    drawTriggerHead(ctx, -46, 10, dir, '#0B0E14', '#F5F0E2', false);
+    // White runner headband
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#0B0E14';
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(-10.5, -53, 21, 4.5);
+    ctx.strokeRect(-10.5, -53, 21, 4.5);
     ctx.fillStyle = COLORS.yellow;
     ctx.strokeStyle = '#0B0E14';
     ctx.lineWidth = 3;
     ctx.font = '900 11px sans-serif';
     ctx.textAlign = 'center';
-    ctx.strokeText('🎽接棒员!', 0, -60);
-    ctx.fillText('🎽接棒员!', 0, -60);
+    ctx.strokeText('🎽接棒员!', 0, -63);
+    ctx.fillText('🎽接棒员!', 0, -63);
     ctx.restore();
     return true;
   }
