@@ -714,7 +714,6 @@ function triggerBossDoorClamp(state, boss, events, leftSide = false) {
     p.vy = away.y * 360;
   }
 
-  const clampArena = getArenaRect(state);
   events.push({
     type: 'boss_door_clamp',
     x: leftSide ? (state.doorSide === -1 ? clampArena.doorX : T.WALL_PAD) : T.DOOR_ZONE_X,
