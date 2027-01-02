@@ -1379,7 +1379,7 @@ export const HARD_PACTS = Object.freeze([
     name: '重装通勤 · 铁壁',
     billBonus: 0.25,
     short: '全 Boss 护甲 +2',
-    desc: '三大 Boss 初始及二阶段护甲 +2，强制依赖重推、灭火器与场景破防。',
+    desc: '全 6 大 Boss（湘南×新宿×箱根）初始及二阶段护甲 +2（香槟塔夜王 +3），强制依赖重推、拎筐与场景破防。',
   },
   {
     id: 'tight_schedule',
@@ -1406,7 +1406,7 @@ export const HARD_PACTS = Object.freeze([
     name: '无医保执勤 · 全源禁疗',
     billBonus: 0.4,
     short: '全局禁疗 · 零延误转金身+气',
-    desc: '【神罚】塞门/车厢/第6站回血全失效；「零延误反射」回血改为 1.2s 金身无敌 + 22% 大招充能！',
+    desc: '【神罚】塞门/车厢/终局前/Boss Rush 轮间回血全失效；「零延误反射」回血改为 1.2s 金身无敌 + 22% 大招充能！',
   },
   {
     id: 'double_dmg',
@@ -1432,8 +1432,8 @@ export const HARD_PACTS = Object.freeze([
     tier: 'ex',
     name: '全员二阶段 · 暴走Boss',
     billBonus: 0.35,
-    short: '3 Boss 进场即狂暴',
-    desc: '【神罚】三大 Boss 进场满血直接开启二阶段狂暴招式（双波水刃 / 4连醉拳 / 窄站台3轨推车）！',
+    short: '全 6 Boss 进场即狂暴',
+    desc: '【神罚】全 6 大 Boss（湘南×新宿×箱根）进场满血直接开启二阶段狂暴招式（含香槟4层塔 / 驿传冲线 / 浮世绘脱衣暴走）！',
   },
 ]);
 

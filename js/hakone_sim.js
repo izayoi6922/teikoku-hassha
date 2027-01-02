@@ -349,7 +349,8 @@ export function updateHakoneEnemyAI(state, e, dt, events, h) {
     (e.ralliedTimer > 0 ? 1.36 : 1.0) *
     (e.steamSlowTimer > 0 ? 0.52 : 1.0) *
     (isFogFast ? 1.2 : 1.0) *
-    (hard ? 1.12 : 1.0);
+    (hard ? 1.12 : 1.0) *
+    (h.hasHardPact(state, 'chaos_dispatch') ? 1.15 : 1.0);
 
   if (e.ralliedTimer > 0) e.ralliedTimer = Math.max(0, e.ralliedTimer - dt);
   if (e.steamSlowTimer > 0) e.steamSlowTimer = Math.max(0, e.steamSlowTimer - dt);
@@ -650,7 +651,7 @@ export function updateEkidenBossAI(state, boss, dt, events, h) {
   boss.squashX += (1 - boss.squashX) * Math.min(1, dt * 12);
   boss.squashY += (1 - boss.squashY) * Math.min(1, dt * 12);
 
-  const p2Threshold = hard ? 0.65 : 0.55;
+  const p2Threshold = hard || state.mode === 'boss_rush' ? 0.65 : 0.55;
   if (boss.bossPhase === 1 && boss.hp <= boss.maxHp * p2Threshold) {
     boss.bossPhase = 2;
     boss.aiState = 'chase';
@@ -814,11 +815,14 @@ export function updateOkamiBossAI(state, boss, dt, events, h) {
   boss.squashX += (1 - boss.squashX) * Math.min(1, dt * 12);
   boss.squashY += (1 - boss.squashY) * Math.min(1, dt * 12);
 
-  const p2Threshold = hard ? 0.66 : 0.56;
+  const armorBonus =
+    (h.hasHardPact(state, 'heavy_armor') ? 2 : 0) + (state.mode === 'boss_rush' ? 2 : 0);
+  const p2Threshold = hard || state.mode === 'boss_rush' ? 0.66 : 0.56;
   if (boss.bossPhase === 1 && boss.hp <= boss.maxHp * p2Threshold) {
     boss.bossPhase = 2;
-    boss.armor = Math.max(boss.armor, 8);
-    boss.maxArmor = Math.max(boss.maxArmor, 10);
+    const p2Armor = 8 + armorBonus;
+    boss.armor = Math.max(boss.armor, p2Armor);
+    boss.maxArmor = Math.max(boss.maxArmor, p2Armor);
     boss.aiState = 'chase';
     boss.attackCooldown = 0.28;
     state.bossPhase2BannerTimer = 2.8;
@@ -832,7 +836,8 @@ export function updateOkamiBossAI(state, boss, dt, events, h) {
     boss.vx *= Math.max(0, 1 - 6 * dt);
     boss.vy *= Math.max(0, 1 - 6 * dt);
     if (boss.bossStaggerTimer <= 0) {
-      boss.armor = boss.bossPhase === 2 ? 8 : 6;
+      boss.armor = (boss.bossPhase === 2 ? 8 : 6) + armorBonus;
+      boss.maxArmor = Math.max(boss.maxArmor, boss.armor);
       boss.aiState = 'chase';
       boss.attackCooldown = 0.34;
     }

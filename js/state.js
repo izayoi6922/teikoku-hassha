@@ -1369,6 +1369,8 @@ export function spawnEnemy(state, kind, rawX, rawY) {
       ? T.BOSS_P2_ARMOR
       : enragedStart && def.kind === 'boss_champagne_king'
       ? T.CHAMPAGNE_BOSS_ARMOR_P2
+      : enragedStart && def.kind === 'boss_onsen_okami'
+      ? 8
       : def.armor || 0) + bossArmorBonus;
   if (enragedStart && def.kind === 'boss_luggage_tower') {
     state.bossHazardTargetX = T.WALL_PAD + T.BOSS_P2_HAZARD_WIDTH;
