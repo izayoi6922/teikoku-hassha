@@ -195,7 +195,7 @@ export function importSaveCode(state, codeStr, onSaveAll) {
   }
 }
 
-export function createMetaUi({ state, input, audio, onSaveMeta, onSettingsChanged }) {
+export function createMetaUi({ state, input, audio, taptap, onSaveMeta, onSettingsChanged }) {
   const settingsOverlay = document.getElementById('settings-overlay');
   const wardrobeOverlay = document.getElementById('wardrobe-overlay');
   const codexOverlay = document.getElementById('codex-overlay');
@@ -568,13 +568,39 @@ export function createMetaUi({ state, input, audio, onSaveMeta, onSettingsChange
       `;
     }
 
+    const tapServiceBar =
+      taptap && (taptap.hasLeaderboard || taptap.hasAchievement)
+        ? `
+        <div class="meta-tabs" style="margin-bottom:2px;">
+          ${taptap.hasLeaderboard ? '<button type="button" class="meta-btn meta-btn-main" data-tap-lb="BILL">🏆 TapTap 复旧费榜</button>' : ''}
+          ${taptap.hasLeaderboard ? '<button type="button" class="meta-btn meta-btn-sub" data-tap-lb="COMBO">⚡ TapTap 连击榜</button>' : ''}
+          ${taptap.hasLeaderboard ? '<button type="button" class="meta-btn meta-btn-sub" data-tap-lb="DOORS">🚪 TapTap 塞门榜</button>' : ''}
+          ${taptap.hasAchievement ? '<button type="button" class="meta-btn meta-btn-main" data-tap-ach="1">🏅 TapTap 官方成就</button>' : ''}
+        </div>`
+        : '';
+
     body.innerHTML = `
+      ${tapServiceBar}
       <div class="meta-tabs">
         <button type="button" class="meta-tab ${codexTab === 'passengers' ? 'active' : ''}" data-ctab="passengers"><span>📖 奇葩乘客档案 (${seenCount}/${CODEX_DOSSIERS.length})</span></button>
         <button type="button" class="meta-tab ${codexTab === 'synergies' ? 'active' : ''}" data-ctab="synergies"><span>⚡ 跨流派融合配方 (${CROSS_SYNERGIES.length})</span></button>
       </div>
       ${contentHtml}
     `;
+
+    body.querySelectorAll('[data-tap-lb]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audio.playDraftPick();
+        if (taptap) taptap.openLeaderboard(btn.dataset.tapLb);
+      });
+    });
+    const achBtn = body.querySelector('[data-tap-ach]');
+    if (achBtn) {
+      achBtn.addEventListener('click', () => {
+        audio.playDraftPick();
+        if (taptap) taptap.showAchievements();
+      });
+    }
 
     body.querySelectorAll('[data-ctab]').forEach((btn) => {
       btn.addEventListener('click', () => {

@@ -429,20 +429,66 @@ export function drawBlackEggs(ctx, state) {
       ctx.arc(0, 0, 76 * (1 - frac), 0, Math.PI * 2);
       ctx.stroke();
     }
-    // Egg body (Owakudani obsidian black egg with red or cyan aura!)
+    // Owakudani Boiled Black Egg (true tapered egg silhouette + white shell sheen + rising steam + crack!)
     ctx.translate(0, -(egg.z || 0));
-    ctx.fillStyle = egg.blue ? COLORS.cyan : '#14161D';
-    ctx.strokeStyle = egg.blue ? '#FFFFFF' : COLORS.magenta;
+    const fuseFrac = egg.landed ? 1 - clamp(egg.fuseTimer / egg.maxFuse, 0, 1) : 0;
+    // Ground drop shadow while airborne
+    if ((egg.z || 0) > 4) {
+      ctx.save();
+      ctx.translate(0, egg.z);
+      ctx.fillStyle = 'rgba(9, 10, 13, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 10, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    // True egg shape (narrower top, rounder bottom!)
+    ctx.fillStyle = egg.blue ? COLORS.cyan : '#1B1D24';
+    ctx.strokeStyle = egg.blue ? '#090A0D' : '#090A0D';
     ctx.lineWidth = 2.8;
     ctx.beginPath();
-    ctx.ellipse(0, -8, 10, 13, 0, 0, Math.PI * 2);
+    ctx.moveTo(0, -21);
+    ctx.bezierCurveTo(9, -21, 12, -9, 10, -2);
+    ctx.bezierCurveTo(8, 3, -8, 3, -10, -2);
+    ctx.bezierCurveTo(-12, -9, -9, -21, 0, -21);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    // Crisp glossy eggshell highlight on upper-left
+    ctx.fillStyle = egg.blue ? '#FFFFFF' : 'rgba(255, 255, 255, 0.72)';
+    ctx.beginPath();
+    ctx.ellipse(-4, -13, 2.2, 4.2, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    // Glowing golden-orange crack when about to pop (replaces Hollow Purple ring look!)
+    if (!egg.blue && (egg.landed || fuseFrac > 0.1)) {
+      ctx.strokeStyle = fuseFrac > 0.55 ? COLORS.yellow : '#FF7A00';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-4, -10);
+      ctx.lineTo(0, -7);
+      ctx.lineTo(-2, -4);
+      ctx.lineTo(4, -2);
+      ctx.stroke();
+    }
+    // Two cute wisps of hot-spring steam rising off the boiled egg!
+    if (!egg.blue) {
+      const sw = Math.sin(t * 10 + egg.id) * 2.5;
+      ctx.strokeStyle = 'rgba(250, 248, 242, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-3, -23);
+      ctx.quadraticCurveTo(-5 + sw, -29, -2, -34);
+      ctx.moveTo(4, -22);
+      ctx.quadraticCurveTo(6 - sw, -28, 3, -33);
+      ctx.stroke();
+    }
     if (!egg.blue && egg.landed) {
+      ctx.fillStyle = '#090A0D';
+      ctx.fillRect(-20, -45, 40, 14);
       ctx.fillStyle = COLORS.yellow;
       ctx.font = '900 10px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(Math.floor(t * 14) % 2 === 0 ? '拍飞!!' : '黑蛋!', 0, -25);
+      ctx.fillText(Math.floor(t * 14) % 2 === 0 ? '拍飞!!' : '黑蛋!', 0, -34);
     }
     ctx.restore();
   }
@@ -850,44 +896,127 @@ export function drawHakoneEnemyBody(ctx, e, drawY, time) {
   }
 
   if (e.kind === 'onsen_monkey') {
-    const hop = Math.abs(Math.sin(time * 10 + e.id)) * 7;
+    // Japanese Snow Macaque (Hakone Onsen Monkey — upright furry body, big round ears, heart-shaped red face!)
+    const hop = Math.abs(Math.sin(time * 10 + e.id)) * 6;
+    const furCol = flash ? '#FFFFFF' : e.monkeyAlpha ? '#6B3A1E' : '#9B643D';
+    const bellyCol = flash ? '#FFFFFF' : '#EED5B7';
     ctx.translate(0, -hop);
     if (e.monkeyAlpha) ctx.scale(1.24, 1.24);
-    ctx.fillStyle = flash ? '#FFFFFF' : e.monkeyAlpha ? '#5A2E14' : '#7A4726';
     ctx.strokeStyle = '#0B0E14';
-    ctx.lineWidth = 2.8;
-    // Hunched agile macaque torso + tail curl
+    ctx.lineWidth = 2.6;
+
+    // Curled furry S-tail behind body
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#0B0E14';
+    ctx.lineWidth = 7.5;
     ctx.beginPath();
-    ctx.ellipse(0, -16, 15, 13, -0.2 * dir, 0, Math.PI * 2);
+    ctx.moveTo(-dir * 8, -14);
+    ctx.bezierCurveTo(-dir * 26, -14, -dir * 28, -34, -dir * 16, -32);
+    ctx.stroke();
+    ctx.strokeStyle = furCol;
+    ctx.lineWidth = 3.6;
+    ctx.stroke();
+    ctx.strokeStyle = '#0B0E14';
+    ctx.lineWidth = 2.6;
+
+    // Little hopping legs
+    const legOff = Math.sin(time * 12 + e.id) * 3;
+    ctx.fillStyle = furCol;
+    ctx.beginPath();
+    ctx.ellipse(-6, -4 + legOff * 0.4, 5, 4.5, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(-dir * 12, -14);
-    ctx.quadraticCurveTo(-dir * 26, -26, -dir * 22, -6);
-    ctx.stroke();
-    // Expressive red macaque face + fierce brows!
-    ctx.fillStyle = '#E85D4A';
-    ctx.beginPath();
-    ctx.arc(dir * 4, -30, 10, 0, Math.PI * 2);
+    ctx.ellipse(6, -4 - legOff * 0.4, 5, 4.5, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    // Upright rounded macaque torso + warm cream belly patch!
+    ctx.fillStyle = furCol;
+    ctx.beginPath();
+    ctx.ellipse(0, -17, 13, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = bellyCol;
+    ctx.beginPath();
+    ctx.ellipse(dir * 2, -16, 7.5, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Iconic BIG ROUND MONKEY EARS (left & right — instant 50ms monkey readability!)
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = furCol;
+      ctx.beginPath();
+      ctx.arc(side * 12.5, -34, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#F28B7D';
+      ctx.beginPath();
+      ctx.arc(side * 12.5, -34, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Fluffy round monkey head
+    ctx.fillStyle = furCol;
+    ctx.beginPath();
+    ctx.arc(0, -34, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Japanese Snow Macaque signature RED heart/mask face + cheek puff!
+    ctx.fillStyle = flash ? '#FFFFFF' : '#EC6B5A';
+    ctx.beginPath();
+    ctx.arc(dir * 1.5 - 3.5, -35, 5.2, 0, Math.PI * 2);
+    ctx.arc(dir * 1.5 + 3.5, -35, 5.2, 0, Math.PI * 2);
+    ctx.ellipse(dir * 2, -30.5, 7.5, 5.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Expressive mischievous eyes + grinning mouth
     ctx.fillStyle = '#0B0E14';
-    ctx.fillRect(dir * 2, -33, 3, 3);
-    ctx.fillRect(dir * 7, -33, 3, 3);
-    // Cute folded white onsen towel on head (Alpha Leader wears a blazing Gold-Red Crown Towel!)
+    ctx.beginPath();
+    ctx.arc(dir * 2 - 3.2, -35, 1.9, 0, Math.PI * 2);
+    ctx.arc(dir * 2 + 3.8, -35, 1.9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#0B0E14';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(dir * 2.5, -30.5, 3.2, 0.15, Math.PI - 0.15);
+    ctx.stroke();
+
+    // Little raised paw holding a black egg when winding up!
+    ctx.strokeStyle = '#0B0E14';
+    ctx.lineWidth = 2.4;
+    ctx.fillStyle = furCol;
+    if (e.aiState === 'windup') {
+      ctx.beginPath();
+      ctx.arc(dir * 14, -26, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#1B1D24';
+      ctx.beginPath();
+      ctx.ellipse(dir * 16, -34, 5.5, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(dir * 11, -18, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Cute folded white onsen towel on head (Alpha Leader wears a blazing Gold Crown!)
     ctx.fillStyle = e.monkeyAlpha ? COLORS.yellow : '#FAF8F2';
-    ctx.fillRect(-7, -43, 16, 6);
-    ctx.strokeRect(-7, -43, 16, 6);
+    ctx.fillRect(-8, -49, 16, 6);
+    ctx.strokeRect(-8, -49, 16, 6);
     ctx.fillStyle = '#C8372D';
-    ctx.fillRect(-7, -40, 16, 2);
+    ctx.fillRect(-8, -46, 16, 2);
     if (e.monkeyAlpha) {
       ctx.fillStyle = COLORS.yellow;
       ctx.beginPath();
-      ctx.moveTo(-5, -43);
-      ctx.lineTo(-2, -50);
-      ctx.lineTo(1, -44);
-      ctx.lineTo(4, -50);
-      ctx.lineTo(7, -43);
+      ctx.moveTo(-6, -49);
+      ctx.lineTo(-3, -57);
+      ctx.lineTo(0, -51);
+      ctx.lineTo(3, -57);
+      ctx.lineTo(6, -49);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();

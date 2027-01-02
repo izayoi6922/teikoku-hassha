@@ -31,6 +31,7 @@ import { stepSim } from './sim.js';
 import { createVfx, resetVfx, consumeSimEvents, updateVfx, triggerStageTransition } from './vfx.js';
 import { getUiHitboxes, renderFrame } from './render.js';
 import { createMetaUi, evaluateBadgeUnlocks } from './meta_ui.js';
+import { TAPTAP_IDS, createTapTapBridge } from './taptap_bridge.js';
 import {
   COMIC_SHELF_ORDER,
   advanceComic,
@@ -100,6 +101,74 @@ const input = createInput(canvas, () => audio.unlock());
 
 const META_STORAGE_KEY = 'teikoku_v14_meta_v1';
 let uiInputLockTimer = 0;
+const taptap = createTapTapBridge();
+
+function buildCloudPayload() {
+  return {
+    v: 1,
+    comicSeen: Array.from(state.comicSeen || []),
+    unlockedSkins: Array.from(state.unlockedSkins || ['default']),
+    equippedSkin: state.equippedSkin || 'default',
+    unlockedBadges: Array.from(state.unlockedBadges || ['none']),
+    equippedBadge: state.equippedBadge || 'none',
+    settings: state.settings || DEFAULT_SETTINGS,
+    codex: state.codex || {},
+    records: state.records || null,
+  };
+}
+
+function mergeCloudPayload(parsed) {
+  if (!parsed || typeof parsed !== 'object') return;
+  if (Array.isArray(parsed.comicSeen)) {
+    state.comicSeen = new Set([...(state.comicSeen || []), ...parsed.comicSeen]);
+  }
+  if (Array.isArray(parsed.unlockedSkins)) {
+    state.unlockedSkins = new Set(['default', ...(state.unlockedSkins || []), ...parsed.unlockedSkins]);
+  }
+  if (typeof parsed.equippedSkin === 'string' && state.unlockedSkins.has(parsed.equippedSkin)) {
+    state.equippedSkin = parsed.equippedSkin;
+  }
+  if (Array.isArray(parsed.unlockedBadges)) {
+    state.unlockedBadges = new Set(['none', ...(state.unlockedBadges || []), ...parsed.unlockedBadges]);
+  }
+  if (typeof parsed.equippedBadge === 'string' && state.unlockedBadges.has(parsed.equippedBadge)) {
+    state.equippedBadge = parsed.equippedBadge;
+  }
+  if (parsed.codex && typeof parsed.codex === 'object' && state.codex) {
+    const c = state.codex;
+    for (const [k, v] of Object.entries(parsed.codex.seen || {})) {
+      c.seen[k] = Math.max(c.seen[k] || 0, Number(v) || 0);
+    }
+    for (const [k, v] of Object.entries(parsed.codex.ko || {})) {
+      c.ko[k] = Math.max(c.ko[k] || 0, Number(v) || 0);
+    }
+    for (const [k, v] of Object.entries(parsed.codex.hurtBy || {})) {
+      c.hurtBy[k] = Math.max(c.hurtBy[k] || 0, Number(v) || 0);
+    }
+    c.totalDoorKOs = Math.max(c.totalDoorKOs || 0, Number(parsed.codex.totalDoorKOs) || 0);
+    c.synergies = Array.from(new Set([...(c.synergies || []), ...(parsed.codex.synergies || [])]));
+    c.clearedRoutes = Array.from(new Set([...(c.clearedRoutes || []), ...(parsed.codex.clearedRoutes || [])]));
+  }
+  if (parsed.records && typeof parsed.records === 'object') {
+    const cur = state.records || {};
+    state.records = {
+      ...cur,
+      ...parsed.records,
+      clears: Math.max(cur.clears || 0, parsed.records.clears || 0),
+      hardClears: Math.max(cur.hardClears || 0, parsed.records.hardClears || 0),
+      bossRushClears: Math.max(cur.bossRushClears || 0, parsed.records.bossRushClears || 0),
+      bestBillYen: Math.max(cur.bestBillYen || 0, parsed.records.bestBillYen || 0),
+      bestCombo: Math.max(cur.bestCombo || 0, parsed.records.bestCombo || 0),
+    };
+    try {
+      localStorage.setItem(RECORDS_STORAGE_KEY, JSON.stringify(state.records));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  evaluateBadgeUnlocks(state);
+  saveV14Meta(true);
+}
 
 function loadV14Meta() {
   try {
@@ -152,7 +221,7 @@ function loadV14Meta() {
   input.setKeybinds(state.settings.keybinds);
 }
 
-function saveV14Meta() {
+function saveV14Meta(skipCloud = false) {
   try {
     localStorage.setItem(
       META_STORAGE_KEY,
@@ -169,12 +238,16 @@ function saveV14Meta() {
   } catch {
     // ignore storage errors
   }
+  if (!skipCloud) {
+    taptap.uploadCloudSave(buildCloudPayload());
+  }
 }
 
 const metaUi = createMetaUi({
   state,
   input,
   audio,
+  taptap,
   onSaveMeta: saveV14Meta,
   onSettingsChanged: () => {
     input.setKeybinds(state.settings.keybinds);
@@ -499,11 +572,42 @@ function commitArcadeRecords(st) {
   } catch {
     // Ignore storage write failure
   }
+  // Sync scores & achievements to TapTap Platform Services (safe no-op outside TapTap!)
+  taptap.submitRunScores(st.repairBillYen || 0, st.maxCombo || 0, st.doorKoCount || 0);
+  const totalKo = (st.doorKoCount || 0) + (st.floorKoCount || 0);
+  if (st.victory && (st.mode === 'mainline' || st.mode === 'boss_rush')) {
+    taptap.unlockAchievement(TAPTAP_IDS.ACHIEVEMENTS.FIRST_CLEAR);
+    if (totalKo > 0 && (st.floorKoCount || 0) === 0) {
+      taptap.unlockAchievement(TAPTAP_IDS.ACHIEVEMENTS.ALL_DOOR);
+    }
+    if (st.mode === 'mainline' && (st.damageTakenCount || 0) === 0) {
+      taptap.unlockAchievement(TAPTAP_IDS.ACHIEVEMENTS.NO_HIT);
+    }
+    if (st.mode === 'mainline' && st.route === 'shinjuku') {
+      taptap.unlockAchievement(TAPTAP_IDS.ACHIEVEMENTS.SHINJUKU_CLEAR);
+    }
+    if (st.mode === 'mainline' && st.route === 'hakone') {
+      taptap.unlockAchievement(TAPTAP_IDS.ACHIEVEMENTS.HAKONE_CLEAR);
+    }
+    if (st.mode === 'boss_rush') {
+      taptap.unlockAchievement(TAPTAP_IDS.ACHIEVEMENTS.BOSS_RUSH_CLEAR);
+    }
+    if (st.hardMode) {
+      const dm = getDifficultyMeta(st.hardMode, st.hardPacts);
+      if (dm.pactCount >= HARD_PACTS.length) {
+        taptap.unlockAchievement(TAPTAP_IDS.ACHIEVEMENTS.GOD_EX_CLEAR);
+      }
+    }
+  }
+  if ((st.parryCount || 0) >= 5) {
+    taptap.unlockAchievement(TAPTAP_IDS.ACHIEVEMENTS.PARRY_MASTER);
+  }
   saveV14Meta();
 }
 
 state.records = loadArcadeRecords();
 evaluateBadgeUnlocks(state);
+taptap.loadCloudSave(mergeCloudPayload);
 state.newRecords = [];
 let lastTimeMs = performance.now();
 let fpsSmooth = 60;
