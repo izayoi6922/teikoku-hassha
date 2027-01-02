@@ -390,9 +390,10 @@ function computeParryReflectDir(state, p, parriedEnemy) {
 
   if (bestDir) return bestDir;
 
-  // If aiming generally rightward, gently straighten toward the right-side commuter train doors
-  if (base.x >= 0.25) {
-    return normalize(base.x * 0.72 + 0.28, base.y * 0.72, 1, 0);
+  // Gently straighten toward the active commuter train doors (right on Eastbound, left on Hakone Westbound!)
+  const doorDir = state.stageType !== 'train_car' && state.doorSide === -1 ? -1 : 1;
+  if (base.x * doorDir >= 0.25) {
+    return normalize(base.x * 0.72 + doorDir * 0.28, base.y * 0.72, doorDir, 0);
   }
   return base;
 }
@@ -713,9 +714,10 @@ function triggerBossDoorClamp(state, boss, events, leftSide = false) {
     p.vy = away.y * 360;
   }
 
+  const clampArena = getArenaRect(state);
   events.push({
     type: 'boss_door_clamp',
-    x: leftSide ? T.WALL_PAD : T.DOOR_ZONE_X,
+    x: leftSide ? (state.doorSide === -1 ? clampArena.doorX : T.WALL_PAD) : T.DOOR_ZONE_X,
     y: boss.y,
     damage: clampDmg,
     leftSide,
@@ -1004,6 +1006,60 @@ function damageHakoneGate(state, amount, dirX, dirY, events) {
   }
 }
 
+function grantSpecialParryRewards(state, dirX, dirY, targetId, events) {
+  const p = state.player;
+  p.parrySuccessFlag = true;
+  p.iframeTimer = Math.max(p.iframeTimer, T.PARRY_SUCCESS_IFRAME_SEC);
+  p.squashX = 1.25;
+  p.squashY = 0.78;
+  state.parryCount += 1;
+
+  const surgeBonus = state.anomalyId === 'blackout_surge';
+  if (surgeBonus && state.blackoutTimer > 0) {
+    state.blackoutTimer = 0;
+    state.blackoutCooldown = 5.4;
+    emitShockwave(state, p.x, p.y, 220, 1, 520, 1.35, targetId, events, 1);
+    events.push({ type: 'blackout_restore', x: p.x, y: p.y });
+    events.push({ type: 'weather_callout', x: p.x, y: p.y - 26, text: '⚡ 通电震爆!!', color: '#FFD21E' });
+  }
+  if (state.anomalyId === 'hakone_fog') {
+    state.hakoneTerrain.fogClearedTimer = 4.2;
+    emitShockwave(state, p.x, p.y, 175, 2, 480, 1.15, targetId, events, 1);
+    events.push({ type: 'weather_callout', x: p.x, y: p.y - 24, text: '🌫 破雾弹反!! 暴击震散!!', color: '#00D1FF' });
+  }
+  if (hasPerk(state, 'steam_parry_mist')) {
+    p.steamShunpoBoost = true;
+    for (let k = 0; k < state.enemies.length; k++) {
+      const ne = state.enemies[k];
+      if (!ne.alive || ne.id === targetId) continue;
+      if (distSq(p.x, p.y, ne.x, ne.y) <= 145 * 145) {
+        ne.steamSlowTimer = Math.max(ne.steamSlowTimer || 0, 1.65);
+      }
+    }
+  }
+  state.colorRushTimer = Math.max(
+    state.colorRushTimer,
+    hasPerk(state, 'clash_dynamo') ? T.CLASH_DYNAMO_SEC : surgeBonus ? 2.2 : 1.35
+  );
+  addCombo(state, 2);
+  const ultGain =
+    (hasPerk(state, 'emergency_bell') ? T.ULT_GAIN_PARRY * 1.5 : T.ULT_GAIN_PARRY) +
+    (surgeBonus ? 25 : 0);
+  addUltCharge(state, ultGain);
+  triggerParryCrossPerks(state, p.x, p.y, dirX, dirY, events);
+
+  if (!p.parryPulseDone) {
+    p.parryPulseDone = true;
+    if (hasPerk(state, 'zero_delay')) {
+      triggerZeroDelayBonus(state, events);
+    }
+    const pulseR = hasPerk(state, 'white_gloves') ? 140 : T.PARRY_GUARD_PULSE_RADIUS;
+    const pulseStun = hasPerk(state, 'white_gloves') ? 1.05 : 0.55;
+    const pulseKb = hasPerk(state, 'white_gloves') ? 300 : 230;
+    emitShockwave(state, p.x, p.y, pulseR, 0, pulseKb, pulseStun, targetId, events);
+  }
+}
+
 function getHakoneHelpers() {
   return {
     hurtPlayerFromThreat,
@@ -1013,6 +1069,7 @@ function getHakoneHelpers() {
     emitShockwave,
     addCombo,
     addUltCharge,
+    grantSpecialParryRewards,
     isHardMode,
     hasHardPact,
     hasPerk,
@@ -2722,7 +2779,7 @@ function updateUltSweep(state, dt, events) {
     if (!c.alive || c.triggered || sweep.hitIds.has(c.id)) continue;
     if (c.x >= bandLeft && c.x <= bandRight) {
       sweep.hitIds.add(c.id);
-      triggerCrate(state, c, 1, 0, events);
+      triggerCrate(state, c, sweepDir, 0, events);
     }
   }
   for (let i = 0; i < state.vendingMachines.length; i++) {
@@ -2730,7 +2787,7 @@ function updateUltSweep(state, dt, events) {
     if (!vm.alive || sweep.hitIds.has(vm.id)) continue;
     if (vm.x >= bandLeft && vm.x <= bandRight) {
       sweep.hitIds.add(vm.id);
-      damageOrToppleVending(state, vm, 1, 0, true, events);
+      damageOrToppleVending(state, vm, sweepDir, 0, true, events);
     }
   }
   for (let i = 0; i < state.glassGates.length; i++) {
@@ -2738,7 +2795,7 @@ function updateUltSweep(state, dt, events) {
     if (!g.alive || sweep.hitIds.has(g.id)) continue;
     if (g.x >= bandLeft && g.x <= bandRight) {
       sweep.hitIds.add(g.id);
-      shatterGlassGate(state, g, 1, 0, events);
+      shatterGlassGate(state, g, sweepDir, 0, events);
     }
   }
 
@@ -3032,8 +3089,9 @@ function releaseGrabThrow(state, events) {
   const dirY = p.aimY;
 
   if (heldCrate) {
-    heldCrate.x = clamp(p.x + dirX * T.GRAB_HOLD_DIST, T.WALL_PAD + heldCrate.r, T.DOOR_ZONE_X - heldCrate.r - 2);
-    heldCrate.y = clamp(p.y + dirY * T.GRAB_HOLD_DIST, T.TOP_HUD_H + heldCrate.r, T.WORLD_H - T.WALL_PAD - heldCrate.r);
+    const crateArena = getArenaRect(state);
+    heldCrate.x = clamp(p.x + dirX * T.GRAB_HOLD_DIST, crateArena.minX + heldCrate.r, crateArena.maxX - heldCrate.r - 2);
+    heldCrate.y = clamp(p.y + dirY * T.GRAB_HOLD_DIST, crateArena.minY + heldCrate.r, crateArena.maxY - heldCrate.r);
     heldCrate.thrownByGrab = true;
     const crateThrowSpd = hasPerk(state, 'iron_collar') ? T.CRATE_THROW_SPEED * 1.25 : T.CRATE_THROW_SPEED;
     launchCrateProjectile(state, heldCrate, dirX, dirY, crateThrowSpd, events);
@@ -4652,6 +4710,10 @@ function updateEnemiesAI(state, dt, events) {
       continue;
     }
 
+    if (e.steamSlowTimer > 0) {
+      e.steamSlowTimer = Math.max(0, e.steamSlowTimer - dt);
+    }
+
     const toPlayer = normalize(p.x - e.x, p.y - e.y, e.facingX, e.facingY);
 
     if (e.aiState === 'chase') {
@@ -4677,6 +4739,7 @@ function updateEnemiesAI(state, dt, events) {
           ? 1.15
           : 1.0) *
         ((e.rallyBuffTimer || 0) > 0 ? 1.32 : 1.0) *
+        ((e.steamSlowTimer || 0) > 0 ? 0.55 : 1.0) *
         (hasHardPact(state, 'chaos_dispatch') ? 1.15 : 1.0);
       let moveDirX = toPlayer.x;
       let moveDirY = toPlayer.y;
@@ -4971,7 +5034,18 @@ function checkParryAndEnemyHits(state, events) {
   const parryR = hasPerk(state, 'white_gloves') ? T.PARRY_RADIUS + 22 : T.PARRY_RADIUS;
 
   if (isParryActive) {
-    slapOrParryBlackEggs(state, p.x, p.y, parryR + 24, p.aimX, p.aimY, events, getHakoneHelpers());
+    if (slapOrParryBlackEggs(state, p.x, p.y, parryR + 24, p.aimX, p.aimY, events, getHakoneHelpers())) {
+      grantSpecialParryRewards(state, p.aimX, p.aimY, -1, events);
+      events.push({
+        type: 'parry_success',
+        x: p.x,
+        y: p.y,
+        dirX: p.aimX,
+        dirY: p.aimY,
+        targetX: p.x + p.aimX * 64,
+        targetY: p.y + p.aimY * 64,
+      });
+    }
     for (let i = 0; i < state.enemies.length; i++) {
       const e = state.enemies[i];
       if (
@@ -6018,8 +6092,9 @@ function detonateCrateNow(state, crate, dirX, dirY, byPlayer, events) {
     const sumR = blastRadius + e.r;
     if (distSq(crate.x, crate.y, e.x, e.y) <= sumR * sumR) {
       const rawOut = normalize(e.x - crate.x, e.y - crate.y, dirX, dirY);
+      const fizzDoorDir = state.stageType !== 'train_car' && state.doorSide === -1 ? -1 : 1;
       const out = hasDoubleFizz
-        ? normalize(rawOut.x * 0.68 + 0.42, rawOut.y * 0.85, 1, 0)
+        ? normalize(rawOut.x * 0.68 + fizzDoorDir * 0.42, rawOut.y * 0.85, fizzDoorDir, 0)
         : rawOut;
       if (e.isBoss) {
         const isGrabThrownCrate = Boolean(crate.thrownByGrab);

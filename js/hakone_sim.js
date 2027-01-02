@@ -316,11 +316,11 @@ export function updateHakoneTerrain(state, dt, events, h) {
         (p.action === 'dash' && h.hasPerk(state, 'fusion_phantom_ram') && p.phaseTimer <= T.DASH_DURATION_SEC * 0.58);
       if (isParrying) {
         w.hitPlayer = true;
-        p.iframeTimer = Math.max(p.iframeTimer, 0.72);
-        h.addUltCharge(state, 26);
-        h.addCombo(state, 4);
-        state.parryCount += 1;
         const okami = state.enemies.find((en) => en.alive && en.isOkamiBoss);
+        h.grantSpecialParryRewards(state, 1, 0, okami ? okami.id : -1, events);
+        p.iframeTimer = Math.max(p.iframeTimer, 0.72);
+        h.addUltCharge(state, 10);
+        h.addCombo(state, 2);
         if (okami) {
           p.shunpoActive = true;
           p.shunpoTargetId = okami.id;
@@ -570,8 +570,7 @@ export function updateHakoneEnemyAI(state, e, dt, events, h) {
             e.stunTimer = 2.0;
             e.aiState = 'stun';
             e.aiTimer = 2.0;
-            state.parryCount += 1;
-            p.iframeTimer = Math.max(p.iframeTimer, T.PARRY_SUCCESS_IFRAME_SEC);
+            h.grantSpecialParryRewards(state, -e.attackDirX, -e.attackDirY, e.id, events);
             p.shunpoActive = true;
             p.shunpoTargetId = e.id;
             p.shunpoElapsed = 0;
@@ -604,8 +603,7 @@ export function updateHakoneEnemyAI(state, e, dt, events, h) {
           e.stunTimer = 2.2;
           e.aiState = 'stun';
           e.aiTimer = 2.2;
-          state.parryCount += 1;
-          p.iframeTimer = Math.max(p.iframeTimer, T.PARRY_SUCCESS_IFRAME_SEC);
+          h.grantSpecialParryRewards(state, -e.attackDirX, -e.attackDirY, e.id, events);
           p.shunpoActive = true;
           p.shunpoTargetId = e.id;
           p.shunpoElapsed = 0;
@@ -904,8 +902,7 @@ export function updateOkamiBossAI(state, boss, dt, events, h) {
             (p.action === 'dash' && h.hasPerk(state, 'fusion_phantom_ram') && p.phaseTimer <= T.DASH_DURATION_SEC * 0.58);
           if (isParry) {
             h.applyBossDamage(state, boss, 2, 2, -toP.x, -toP.y, 440, events);
-            state.parryCount += 1;
-            p.iframeTimer = Math.max(p.iframeTimer, T.PARRY_SUCCESS_IFRAME_SEC);
+            h.grantSpecialParryRewards(state, -toP.x, -toP.y, boss.id, events);
             p.shunpoActive = true;
             p.shunpoTargetId = boss.id;
             p.shunpoElapsed = 0;
